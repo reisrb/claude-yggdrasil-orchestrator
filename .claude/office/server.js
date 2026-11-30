@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const readline = require('readline');
-const { spawn, execFileSync } = require('child_process');
+const { spawn, execFile, execFileSync } = require('child_process');
 const os = require('os');
 const E = require('./estado.js');
 const WINDOWS = process.platform === 'win32'; // Windows sem WSL: sem ps, sem SIGSTOP/SIGCONT, claude pode ser .cmd
@@ -1232,6 +1232,7 @@ function acompanharTurno(c, meta, filhoReal, opcoes = {}) {
     limparFilaDoTurno(id);
     anotarAtividade(id, 'lider', null);
     if (r) loja.registrar({ tipo: 'metricas', contexto: id, custoSessaoUsd: r.total_cost_usd || 0, duracaoMs: Date.now() - turno.inicio });
+    conferirTrocaDeSessao(id); // sem token, em processo à parte: só anota se a última troca ganhou veredito novo
     if (turno.parado) return;
     if (turno.corrigir) { seguirCorrecao(c, turno.corrigir, turno.motivoCorte, turno.interrompidos); return; }
     const fila = respostasPendentes.get(id);
@@ -1299,15 +1300,38 @@ const arqSessao = (id) => loja.arquivoRun(id, 'sessao.json');
 function lerSessaoMarca(id) { try { return JSON.parse(fs.readFileSync(arqSessao(id), 'utf8')); } catch { return null; } }
 function marcarSessao(c) { try { fs.writeFileSync(arqSessao(c.id), JSON.stringify({ sessionId: c.sessionId, fechadasAoAbrir: etapasFechadas(c).length })); } catch { /* ok */ } }
 
+/**
+ * Onde o ciclo guarda os arquivos. A pasta segue o nome do card (`repo` do contexto) ou o do repositório (`titulo`),
+ * conforme a missão nasceu: procura nas duas e fica com as pastas `AAAA-MM-DD-*` abertas desde a criação do contexto
+ * (um dia de folga por causa do fuso). Sem nenhuma, devolve vazio e a passagem manda procurar.
+ */
+function arquivosDoCiclo(c) {
+  const nomes = [...new Set([c.repo, c.titulo].filter((n) => n && /^[\w.-]+$/.test(String(n))).map(String))];
+  const desde = c.criadoEm ? new Date(Date.parse(c.criadoEm) - 864e5).toISOString().slice(0, 10) : '';
+  const pastas = [];
+  for (const n of nomes) {
+    let subs = [];
+    try { subs = fs.readdirSync(path.join(RAIZ, 'specs', n), { withFileTypes: true }); } catch { /* sem pasta */ }
+    for (const d of subs) if (d.isDirectory() && /^\d{4}-\d{2}-\d{2}/.test(d.name)) pastas.push({ rel: `specs/${n}/${d.name}`, data: d.name.slice(0, 10) });
+  }
+  const recentes = pastas.filter((p) => p.data >= desde);
+  const diarios = nomes.map((n) => `aprendizado/repos/${n}.md`).filter((r) => fs.existsSync(path.join(RAIZ, r)));
+  return { nomes, pastas: (recentes.length ? recentes : pastas).map((p) => p.rel).sort(), diarios };
+}
+
 function promptPassagem(c, fechadas) {
   const decididas = (c.decisoes || []).filter((d) => d.resposta).slice(-8)
     .map((d) => `- ${E.cortar(String(d.texto || ''), 160)} → ${E.cortar(String(d.resposta), 160)}`);
+  const ciclo = arquivosDoCiclo(c);
+  const onde = ciclo.pastas.length
+    ? `a pasta do ciclo: ${ciclo.pastas.join(', ')} (spec.md, plano.md, tarefas.md e o que mais houver nela)`
+    : `a pasta do ciclo em specs/ (procure por ${ciclo.nomes.join(' ou ') || 'o card ou o repositório'}: spec.md, plano.md, tarefas.md)`;
   return [
     `[orq] contexto=${c.id} origem=office — SESSÃO NOVA (troca por etapa, para economizar token). A conversa anterior NÃO está no seu contexto: o que vale está nos arquivos.`,
     `Retome por eles, sem refazer etapa concluída:`,
     `1. node .claude/office/estado.js status --contexto ${c.id}`,
-    `2. a pasta do ciclo em specs/${c.repo}/ (spec.md, plano.md, tarefas.md) e o diário aprendizado/repos/${c.repo}.md`,
-    `3. os relatórios de worker e verificador da pasta do ciclo.`,
+    `2. ${onde}${ciclo.diarios.length ? ` e o diário ${ciclo.diarios.join(', ')}` : ''}`,
+    `3. os relatórios de worker e verificador da pasta do ciclo e o estado que a skill da etapa guarda nos arquivos dela.`,
     fechadas.length ? `Etapas concluídas até aqui:\n${fechadas.map((n) => `- ${n.id}${n.resumo ? `: ${E.cortar(String(n.resumo), 200)}` : ''}`).join('\n')}` : '',
     decididas.length ? `Decisões do ENG já dadas (as últimas):\n${decididas.join('\n')}` : '',
     'Se algo que você precisa não estiver nos arquivos, pergunte ao ENG em vez de supor. Antes de fechar a próxima etapa, grave as decisões novas no diário e no estado: a próxima sessão também começa limpa.',
@@ -1329,6 +1353,53 @@ function trocarSessaoSeCabe(c, texto, primeiro) {
   marcarSessao(novo);
   loja.anotarConversa(c.id, { quem: 'sistema', texto: `Sessão nova do Claude a partir daqui (${fechadas.length} etapa(s) fechada(s)): o contexto anterior foi deixado para trás e o estado vem dos arquivos do ciclo. Sessão antiga: claude --resume ${c.sessionId}` });
   return { c: novo, texto: `${promptPassagem(novo, fechadas)}\n${texto}`, primeiro: true };
+}
+
+/*
+ * Conferência automática da troca (skill /sessao-por-etapa, sem token): ao fim de cada turno de missão, com a troca
+ * ligada, roda o conferir.js num processo à parte. Quando a última troca ganha veredito (OK, ATENÇÃO, PROBLEMA) ou ele
+ * muda, anota na conversa da missão; o --registrar guarda em aprendizado/sessao-por-etapa.md. CEDO (sessão nova com
+ * poucas chamadas) espera o próximo turno. Falha da conferência nunca atrapalha o turno.
+ */
+const ARQ_CONFERIR = path.join(RAIZ, '.claude', 'skills', 'sessao-por-etapa', 'conferir.js');
+const conferindo = new Set();
+function textoConferencia(id, tr) {
+  const sinais = (tr.sinais || []).filter((s) => s.nivel !== 'info');
+  const e = tr.economia || {};
+  const mil = (n) => `${Math.round(n / 1000)} mil`;
+  const eco = e.antes && e.antes.ultimo && e.depois && e.depois.medio
+    ? ` Contexto relido por chamada: ${mil(e.antes.ultimo)} antes da troca, ${mil(e.depois.medio)} em média depois.` : '';
+  const cab = `Conferência da troca de sessão${tr.gatilho ? ` (depois de ${tr.gatilho.passo})` : ''}: **${tr.veredito}**.`;
+  if (!sinais.length) return `${cab} A sessão nova retomou pelos arquivos, sem sinal de perda.${eco}`;
+  return [
+    `${cab}${eco}`,
+    ...sinais.map((s) => `- ${s.nivel === 'problema' ? '**Problema:**' : 'Atenção:'} ${s.texto}`),
+    `Para conferir a fundo: \`/sessao-por-etapa\` (sem token: \`!node .claude/skills/sessao-por-etapa/conferir.js --contexto ${id}\`).`,
+  ].join('\n');
+}
+function conferirTrocaDeSessao(id) {
+  const c = contexto(id);
+  if (SIMULAR || !c || ehChat(c) || conferindo.has(id) || !(config().sessao || {}).novaPorEtapa || !fs.existsSync(ARQ_CONFERIR)) return;
+  conferindo.add(id);
+  // na fila de gravação da loja: roda depois que os eventos deste turno (custo, passos) chegaram ao disco
+  loja.enfileirar(async () => {
+    execFile(process.execPath, [ARQ_CONFERIR, '--contexto', id, '--json', '--registrar'],
+      { cwd: RAIZ, timeout: 60000, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, ORQ_DADOS: DADOS } },
+      (err, stdout) => {
+        conferindo.delete(id);
+        if (err) { console.error('conferência da troca:', E.cortar(String(err.message || err), 200)); return; }
+        let r;
+        try { r = JSON.parse(stdout); } catch { return; }
+        const m = (r.missoes || [])[0];
+        const tr = m && m.trocas && m.trocas[m.trocas.length - 1];
+        if (!tr || !['OK', 'ATENÇÃO', 'PROBLEMA'].includes(tr.veredito)) return;
+        const arq = loja.arquivoRun(id, 'conferencia.json');
+        const chave = `${tr.sessaoNova}:${tr.veredito}`;
+        if (E.lerJson(arq, {}).chave === chave) return;
+        try { fs.mkdirSync(path.dirname(arq), { recursive: true }); fs.writeFileSync(arq, JSON.stringify({ chave, em: new Date().toISOString() })); } catch { /* ok */ }
+        loja.anotarConversa(id, { quem: 'sistema', texto: textoConferencia(id, tr) });
+      });
+  });
 }
 
 /** Seguir sozinha quando o turno acaba só com um resumo (veja o fechamento do turno). */

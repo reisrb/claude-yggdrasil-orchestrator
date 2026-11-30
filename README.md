@@ -505,6 +505,8 @@ O `claude` de cada turno roda **desacoplado** do Office (processo próprio, prom
 - **Turno órfão** (o servidor não volta e o turno segue): `estado.js turnos` lista e `estado.js turnos encerrar <contexto>` encerra.
 - **Fim de turno só com um resumo**: não é pergunta. A líder segue sozinha até 2 vezes seguidas; depois fica um cartão **resumo**, sem caixa de resposta. A conta zera quando você escreve.
 - **Sessão nova por etapa** (`sessao.novaPorEtapa`, experimental, desligada): quando uma etapa fecha, o turno seguinte abre uma sessão limpa em vez de reler a conversa inteira, com um texto de passagem que aponta para os arquivos do ciclo (spec, plano, tarefas, diário) e traz as etapas concluídas e as últimas decisões. Só vale a pena em ciclos longos, e o que ficou só na conversa se perde: grave as decisões antes de fechar a etapa. O custo do Office soma as sessões.
+  - **Conferência automática:** ao fim de cada turno de missão com a troca ligada, o Office roda, sem gastar token, a conferência da última troca (sinais de perda: passagem não entregue, etapa refeita, pergunta repetida, correção do usuário, o que estava em risco; e a economia de contexto e custo). Quando o veredito (OK, ATENÇÃO, PROBLEMA) sai ou muda, anota na conversa da missão e registra em `aprendizado/sessao-por-etapa.md`.
+  - **Conferência a fundo:** `/sessao-por-etapa` confere a evidência de cada sinal e sugere o ajuste; sem gastar token, `node .claude/skills/sessao-por-etapa/conferir.js [--contexto <id>]`.
 
 ### Papéis
 - **Orquestrador (líder do contexto)**: conduz o ciclo, conversa com você e delega.

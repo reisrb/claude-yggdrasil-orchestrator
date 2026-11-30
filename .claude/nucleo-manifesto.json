@@ -22,6 +22,7 @@
     ".claude/office/biblioteca.js",
     ".claude/office/meuscards.js",
     ".claude/office/jira.js",
+    ".claude/office/acessos.js",
     ".claude/office/statusline-ponte.js",
     ".claude/office/app-windows/",
     ".claude/office/terminal.js",
@@ -38,6 +39,7 @@
     ".claude/skills/inventario-repo/",
     ".claude/skills/demo-relatorio/",
     ".claude/skills/tarefas/",
+    ".claude/skills/sessao-por-etapa/",
     "specs/_template/",
     "exemplos/repo-exemplo/",
     "NUCLEO_VERSAO"

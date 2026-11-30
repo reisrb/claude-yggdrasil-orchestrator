@@ -95,6 +95,11 @@ node .claude/office/estado.js pergunta --contexto <id> --tipo checkpoint|duvida|
 8. Credenciais, tokens e dados pessoais nunca vão para spec, log, aprendizado nem mensagem.
 9. Fale sempre em português do Brasil: mensagens, perguntas, specs e relatórios. Nomes de código e comandos ficam como são.
 
+## Sessão nova por etapa (quando `sessao.novaPorEtapa` está ligado)
+- Quando uma etapa fecha (`passo DONE`), o turno seguinte da missão abre uma **sessão nova** do Claude, com um texto de passagem: `estado.js status`, a pasta do ciclo em `specs/`, o diário do repo, as etapas fechadas com o resumo e as últimas 8 decisões. Chats não trocam.
+- **Só sobrevive o que está em arquivo.** Antes de marcar a etapa DONE, grave o que importa para a próxima: decisões dadas só na conversa, combinados, o "onde parei" e o que a skill deixou pendente (no diário `aprendizado/repos/<repo>.md` ou no resumo do `estado.js passo`). Na sessão nova, se faltar algo, pergunte ao usuário em vez de supor.
+- O Office confere sozinho cada troca, sem gastar token, e anota o veredito na conversa. Com ATENÇÃO ou PROBLEMA, use `/sessao-por-etapa` para conferir a fundo.
+
 ## Notas de subida para produção
 Quando um ciclo altera algo que precisa ser replicado em produção (chave de secret, variável, parâmetro, configuração de deploy, script de banco), registre na hora em `time/subida-prod/<CHAVE-DO-EPICO>.md`, com o detalhe para homologação **e** produção: chave, origem do valor (nunca o valor), o que difere entre os ambientes, como conferir e onde validar. O arquivo aparece na aba Meus Cards, na folha do épico, em "Para subir em prod". Na hora da subida (GMUD ou equivalente), lembre o usuário e confira a nota antes.
 
