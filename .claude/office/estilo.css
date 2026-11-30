@@ -913,3 +913,4 @@ body.conv-cheia #conv-cheia { border-color: var(--azul); }
 .mc-mr:hover { background: rgba(75, 183, 229, .14); }
 .mc-t .mc-mr { margin-left: 6px; display: inline-block; }
 @media (max-width: 460px) { .mc-clista li { grid-template-columns: 1fr auto; } .mc-t { grid-column: 1 / -1; grid-row: 2; } }
+.mc-subida { margin-top: 14px; border-top: 1px solid var(--borda); padding-top: 4px; font-size: 13px; overflow-x: auto; }

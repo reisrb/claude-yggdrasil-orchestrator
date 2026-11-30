@@ -4,6 +4,8 @@
 // com a aba aberta, a tela pega a leitura nova a cada 30 s, sem clicar. O Atualizar força uma leitura na hora.
 // Link direto para a folha de um épico: #/cards?epico=PROJ-123
 
+import { md } from './markdown.js';
+
 const STL = { andamento: 'em andamento', validacao: 'em validação', publicacao: 'publicação', backlog: 'não iniciado', concluido: 'concluído' };
 const FILTROS = [['todos', 'Todos'], ['andamento', 'Em andamento'], ['validacao', 'Em validação'], ['publicacao', 'Publicação'], ['backlog', 'Não iniciados'], ['concluido', 'Concluídos']];
 const ORDEM = { validacao: 0, publicacao: 1, andamento: 2, backlog: 3, concluido: 4 };
@@ -238,7 +240,22 @@ export function criarMeusCards(raiz) {
       corpo.append(ul);
     }
     if (!e.cards.length) corpo.append(el('div', 'mc-vazio', 'Só o épico está atribuído a você; nenhum card filho.'));
+    if (okKey(cur)) carregarSubida(cur, corpo);
   }
+  /** Notas "para subir em prod" do épico (time/subida-prod/<épico>.md): o que replicar em hml e prod, valores (só origem) e onde validar. */
+  async function carregarSubida(id, corpo) {
+    try {
+      const r = await fetch(`/meus-cards/subida?epico=${encodeURIComponent(id)}`, { cache: 'no-store' });
+      if (!r.ok || cur !== id) return;
+      const j = await r.json();
+      if (!j.texto || cur !== id) return;
+      const box = el('div', 'mc-subida');
+      box.append(el('div', 'mc-rot', 'Para subir em prod'));
+      const corpoMd = el('div', 'mc-subida-md'); corpoMd.innerHTML = md(j.texto);
+      box.append(corpoMd); corpo.append(box);
+    } catch { /* sem nota */ }
+  }
+
 
   /* ------------------------------------------------------------------ dados */
   async function carregar(forcar) {

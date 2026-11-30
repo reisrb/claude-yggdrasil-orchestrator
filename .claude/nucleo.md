@@ -93,6 +93,9 @@ node .claude/office/estado.js pergunta --contexto <id> --tipo checkpoint|duvida|
 8. Credenciais, tokens e dados pessoais nunca vão para spec, log, aprendizado nem mensagem.
 9. Fale sempre em português do Brasil: mensagens, perguntas, specs e relatórios. Nomes de código e comandos ficam como são.
 
+## Notas de subida para produção
+Quando um ciclo altera algo que precisa ser replicado em produção (chave de secret, variável, parâmetro, configuração de deploy, script de banco), registre na hora em `time/subida-prod/<CHAVE-DO-EPICO>.md`, com o detalhe para homologação **e** produção: chave, origem do valor (nunca o valor), o que difere entre os ambientes, como conferir e onde validar. O arquivo aparece na aba Meus Cards, na folha do épico, em "Para subir em prod". Na hora da subida (GMUD ou equivalente), lembre o usuário e confira a nota antes.
+
 ## Aprendizado
 - `aprendizado/repos/<repo>.md` é o diário do ciclo: o que foi feito, atritos, decisões, tempo e custo. Cada ciclo **acrescenta** uma entrada.
 - `aprendizado/skills/<skill>.md` guarda lições curtas por skill, que o worker lê antes de executar. Só o `/retro` reescreve esse arquivo, com poda (no máximo cerca de 12 lições).

@@ -2019,6 +2019,14 @@ async function atender(req, res) {
         return enviar(res, c ? 200 : 404, c ? { decisoes: c.decisoes || [] } : { erro: 'contexto não encontrado' });
       }
       if (rota === '/aprendizado') return enviar(res, 200, await montarAprendizado());
+      if (rota === '/meus-cards/subida') {
+        // Notas "para subir em prod" por épico: time/subida-prod/<EPICO>.md (só nomes de chave e origem do valor, nunca o valor de segredo).
+        const k = url.searchParams.get('epico') || '';
+        if (!/^[A-Z][A-Z0-9]+-\d+$/.test(k)) return enviar(res, 400, { erro: 'épico inválido' });
+        let texto = '';
+        try { texto = fs.readFileSync(path.join(RAIZ, 'time', 'subida-prod', `${k}.md`), 'utf8'); } catch { /* sem nota */ }
+        return enviar(res, 200, { epico: k, texto });
+      }
       if (rota === '/meus-cards') return enviar(res, 200, await meusCards.ler(url.searchParams.get('forcar') === '1'));
       const term = rota.match(/^\/contextos\/([^/]+)\/terminal$/);
       if (term) {
