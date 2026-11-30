@@ -303,6 +303,7 @@ Ao lado do Escritório: os cards do Jira atribuídos a você, **um cartão por �
 - **Cartão do épico:** chave, nome, quantos cards estão abertos do total, a **barra das etapas** (verde = passou, azul = onde está; roxo em validação, amarelo em publicação), a etapa e o estado, há quanto tempo mudou e os cards abertos com o status.
 - **Filtros** (Em andamento, Em validação, Publicação, Não iniciados, Concluídos), com a contagem, e **busca** por serviço ou card. O filtro fica guardado no navegador.
 - **Clique no cartão:** a folha com os cards do épico, abertos e concluídos, cada um com link para o Jira e o status.
+- **Link da MR:** as MRs do GitLab (`…/-/merge_requests/N`) e os PRs do GitHub citados nos comentários dos cards aparecem como **MR !N**: no cartão do épico, sem repetir, e em cada card da folha. O clique abre a MR. A busca também acha pela MR (`!22`). Campos a mais onde procurar: `meusCards.camposMr`.
 - **Atualizados recentemente:** os 20 cards que mudaram por último.
 - **Sempre atualizado:** o servidor lê o Jira direto pela API REST (sem passar pelo Claude, sem gastar token de modelo) ao subir e de novo a cada `intervaloSeg` (padrão 2 min). Com a aba aberta, a tela pega a leitura nova sozinha a cada 30 s; **Atualizar** força uma leitura na hora.
 - **Etapas:** cada card cai numa etapa pelo status (ex.: "Em revisão"), pelo prefixo `[...]` do resumo (ex.: `[Triagem]`) ou pela categoria do status no Jira; o épico fica na etapa do card aberto mais atrasado. O time descreve as próprias etapas em [`meusCards.fases`](#meus-cards-meuscards); sem elas, valem A fazer, Em andamento, Em revisão e Publicação.
@@ -629,6 +630,7 @@ A aba [Meus Cards](#meus-cards-jira) lê o Jira Cloud direto pela API REST (`POS
   "email": "voce@empresa.com",                     // ou a variável JIRA_EMAIL (ou GOVERNANCA_JIRA_EMAIL)
   "tokenEnv": "JIRA_API_TOKEN",                    // variável de ambiente com o token (padrão JIRA_API_TOKEN)
   "intervaloSeg": 120,                             // releitura em segundo plano (mínimo 30)
+  "camposMr": ["customfield_12345"],              // campos a mais onde procurar link de MR/PR (os comentários já entram)
   "fases": [                                       // etapas da barra, na ordem; sem a chave valem as genéricas
     { "nome": "Triagem", "prefixos": ["Triagem"] },               // pelo "[Triagem] ..." do resumo
     { "nome": "Desenvolvimento", "padrao": true },                // quem não casar com nada

@@ -8,13 +8,16 @@
 //   tokenEnv  variável com o token da API (padrão JIRA_API_TOKEN). O token fica no servidor: nunca vai para a tela.
 //   titulo    título da aba (padrão "Meus Cards")
 //   intervaloSeg  de quanto em quanto tempo o servidor relê o Jira sozinho (padrão 120, mínimo 30)
+//   camposMr  campos a mais onde procurar link de MR/PR, além dos comentários (ex.: ["customfield_12345"])
 //   fases     etapas da barra de cada épico, na ordem: { nome, status: [trechos do status], prefixos: [o "[...]" do
 //             resumo], categoria: new|indeterminate, grupo: validacao|publicacao, padrao: true }
 // Sempre atualizado: o servidor relê em segundo plano a cada intervaloSeg; a aba aberta pega a leitura nova sozinha;
 // o Atualizar força na hora. Com --simular, mostra um exemplo fixo (nada do Jira de verdade).
 'use strict';
 
-const CAMPOS = ['summary', 'status', 'parent', 'issuetype', 'updated'];
+const CAMPOS = ['summary', 'status', 'parent', 'issuetype', 'updated', 'comment']; // dos comentários só saem os links de MR
+// link de MR do GitLab (…/-/merge_requests/N) ou de PR do GitHub (github.com/dono/repo/pull/N)
+const RX_MR = /https?:\/\/[^\s"'<>)\]\\]+?\/-\/merge_requests\/\d+|https?:\/\/github\.com\/[^\s"'<>)\]\\/]+\/[^\s"'<>)\]\\/]+\/pull\/\d+/g;
 const MAX_PAGINAS = 10; // 100 cards por página
 const TEMPO_MS = 20000;
 const ESPERA_ERRO_MS = 10 * 60 * 1000; // credencial ou configuração errada: o segundo plano espera 10 min para tentar de novo
@@ -47,6 +50,7 @@ function opcoes(cfg, env) {
   const seg = Number(c.intervaloSeg);
   return {
     intervaloMs: (Number.isFinite(seg) && seg > 0 ? Math.max(30, seg) : 120) * 1000,
+    camposMr: lista(c.camposMr).filter((k) => /^[\w.-]+$/.test(k)),
     titulo: String(c.titulo || 'Meus Cards'),
     site: /^https:\/\/[\w.-]+$/.test(site) ? site : '',
     jql: String(c.jql || 'assignee = currentUser() ORDER BY updated DESC'),
@@ -64,7 +68,7 @@ async function buscar(o) {
   const issues = [];
   let token = null, paginas = 0;
   do {
-    const corpo = { jql: o.jql, fields: CAMPOS, maxResults: 100 };
+    const corpo = { jql: o.jql, fields: [...CAMPOS, ...o.camposMr], maxResults: 100 };
     if (token) corpo.nextPageToken = token;
     let r;
     try {
@@ -93,8 +97,22 @@ async function buscar(o) {
   return { issues, mais: !!token };
 }
 
-/** Só o que a tela usa: chave, resumo, tipo, status (e a categoria dele), atualização e o épico pai. */
-function enxugar(n) {
+/** Links de MR/PR citados nos valores (comentários e campos extras), sem repetir, na ordem em que aparecem. */
+function mrsDe(valores) {
+  const vistos = new Map();
+  for (const v of valores) {
+    for (const url of JSON.stringify(v || '').match(RX_MR) || []) {
+      if (vistos.has(url)) continue;
+      const gl = /\/([^/]+)\/-\/merge_requests\/(\d+)$/.exec(url), gh = /github\.com\/[^/]+\/([^/]+)\/pull\/(\d+)$/.exec(url);
+      const m = gl || gh;
+      if (m) vistos.set(url, { url, repo: m[1], rotulo: `${gl ? '!' : '#'}${m[2]}` });
+    }
+  }
+  return [...vistos.values()];
+}
+
+/** Só o que a tela usa: chave, resumo, tipo, status (e a categoria dele), atualização, o épico pai e os links de MR. */
+function enxugar(n, camposMr = []) {
   const f = n.fields || {};
   const st = f.status || {};
   const p = f.parent;
@@ -106,6 +124,7 @@ function enxugar(n) {
     cat: (st.statusCategory && st.statusCategory.key) || '',
     upd: Date.parse(f.updated || '') || 0,
     pai: p && p.key ? { key: p.key, resumo: (p.fields && p.fields.summary) || '' } : null,
+    mrs: mrsDe([f.comment, ...camposMr.map((k) => f[k])]),
   };
 }
 
@@ -114,16 +133,17 @@ function exemplo() {
   const agora = Date.now(), min = 60000;
   const ep = (key, resumo) => ({ key, resumo });
   const E1 = ep('PROJ-100', 'servico-pagamentos'), E2 = ep('PROJ-200', 'api-cadastro'), E3 = ep('PROJ-300', 'worker-notificacoes'), E4 = ep('PROJ-400', 'portal-relatorios'), E5 = ep('PROJ-500', 'job-conciliacao');
-  const c = (key, resumo, status, cat, idadeMin, pai) => ({ key, resumo, tipo: 'Tarefa', status, cat, upd: agora - idadeMin * min, pai });
+  const mr = (repo, n) => [{ url: `https://gitlab.exemplo.com/time/${repo}/-/merge_requests/${n}`, repo, rotulo: `!${n}` }];
+  const c = (key, resumo, status, cat, idadeMin, pai, mrs = []) => ({ key, resumo, tipo: 'Tarefa', status, cat, upd: agora - idadeMin * min, pai, mrs });
   return [
-    { key: E1.key, resumo: E1.resumo, tipo: 'Epic', status: 'Em Andamento', cat: 'indeterminate', upd: agora - 40 * min, pai: null },
+    { key: E1.key, resumo: E1.resumo, tipo: 'Epic', status: 'Em Andamento', cat: 'indeterminate', upd: agora - 40 * min, pai: null, mrs: [] },
     c('PROJ-101', '[Banco] Conexão pelo cofre de segredos', 'Concluído', 'done', 2900, E1),
-    c('PROJ-102', '[Fila] Consumidor no broker novo', 'Em Revisão', 'indeterminate', 35, E1),
+    c('PROJ-102', '[Fila] Consumidor no broker novo', 'Em Revisão', 'indeterminate', 35, E1, mr('servico-pagamentos', 14)),
     c('PROJ-103', '[Monitoramento] Painel e alertas', 'Concluído', 'done', 300, E1),
     c('PROJ-201', '[Cache] Sessão no cache gerenciado', 'Em Andamento', 'indeterminate', 12, E2),
     c('PROJ-202', '[Config] Variáveis por ambiente', 'Concluído', 'done', 1500, E2),
-    c('PROJ-203', '[Testes] Contrato da API', 'Em Andamento', 'indeterminate', 140, E2),
-    c('PROJ-301', '[Deploy] Janela de publicação', 'Aguardando Deploy', 'indeterminate', 95, E3),
+    c('PROJ-203', '[Testes] Contrato da API', 'Em Andamento', 'indeterminate', 140, E2, mr('api-cadastro', 7)),
+    c('PROJ-301', '[Deploy] Janela de publicação', 'Aguardando Deploy', 'indeterminate', 95, E3, mr('worker-notificacoes', 31)),
     c('PROJ-302', '[Fila] Reprocessamento de mensagens', 'Concluído', 'done', 2000, E3),
     c('PROJ-401', '[Arquivos] Relatórios no armazenamento de objetos', 'Concluído', 'done', 8000, E4),
     c('PROJ-402', '[Banco] Índices das consultas pesadas', 'Concluído', 'done', 7000, E4),
@@ -153,7 +173,7 @@ function criarMeusCards({ config, simular = false, env = process.env }) {
   function reler(o) {
     if (!emCurso) {
       emCurso = buscar(o)
-        .then((r) => { ultima = { issues: r.issues.map(enxugar), lidoEm: Date.now(), mais: r.mais }; erroUltimo = null; })
+        .then((r) => { ultima = { issues: r.issues.map((n) => enxugar(n, o.camposMr)), lidoEm: Date.now(), mais: r.mais }; erroUltimo = null; })
         .catch((err) => {
           if (['auth', 'jql'].includes(err.codigoJira)) ultima = null; // credencial ou consulta errada: não mostra leitura velha
           erroUltimo = { codigo: err.codigoJira || 'erro', mensagem: err.message }; erroEm = Date.now();

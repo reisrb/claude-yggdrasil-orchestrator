@@ -23,6 +23,14 @@ function age(ts) {
 }
 function hora(ts) { try { return new Date(ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch { return ''; } }
 const prefixo = (s) => { const m = /^\s*\[([^\]]+)\]/.exec(s || ''); return m ? m[1] : ''; };
+/** Link da MR (ou PR) citada no card; o clique abre a MR sem abrir a folha do épico. */
+function linkMr(m) {
+  const a = el('a', 'mc-mr', `MR ${m.rotulo}`);
+  if (/^https?:\/\//.test(m.url)) { a.href = m.url; a.target = '_blank'; a.rel = 'noopener'; }
+  a.title = `${m.repo}${m.rotulo}`;
+  a.addEventListener('click', (ev) => ev.stopPropagation());
+  return a;
+}
 
 export function criarMeusCards(raiz) {
   raiz.innerHTML = `
@@ -93,6 +101,12 @@ export function criarMeusCards(raiz) {
     return ab.length ? Math.min(...ab.map(faseCard)) : fases.length;
   }
   const nomeFase = (i) => (i < fases.length ? fases[i].nome : 'Concluído');
+  /** MRs citadas nos cards do épico (e no próprio épico), sem repetir. */
+  function mrsDoEpico(e) {
+    const vistos = new Map();
+    for (const c of [...(e.self ? [e.self] : []), ...e.cards]) for (const m of c.mrs || []) if (!vistos.has(m.url)) vistos.set(m.url, m);
+    return [...vistos.values()];
+  }
 
   function montar(issues) {
     epics = {}; cards = [];
@@ -114,7 +128,8 @@ export function criarMeusCards(raiz) {
     const e = epics[id];
     if (busca) {
       const q = busca.toLowerCase();
-      const hit = `${e.nome} ${e.key}`.toLowerCase().includes(q) || e.cards.some((c) => `${c.key} ${c.resumo}`.toLowerCase().includes(q));
+      const mrTxt = (c) => (c.mrs || []).map((m) => `${m.repo}${m.rotulo} mr ${m.rotulo}`).join(' ');
+      const hit = `${e.nome} ${e.key}`.toLowerCase().includes(q) || e.cards.some((c) => `${c.key} ${c.resumo} ${mrTxt(c)}`.toLowerCase().includes(q));
       if (!hit) return false;
     }
     return f === 'todos' || statusEpico(e) === f;
@@ -143,7 +158,7 @@ export function criarMeusCards(raiz) {
     }
     for (const id of ids) {
       const e = epics[id], st = statusEpico(e), fi = faseEpico(e), ab = abertos(e);
-      const b = el('button', `mc-card st-${st}`); b.type = 'button';
+      const b = el('div', `mc-card st-${st}`); b.setAttribute('role', 'button'); b.tabIndex = 0; // div: o link da MR dentro do cartão precisa ser clicável
       b.append(el('span', 'mc-badge', `${ab.length}/${e.cards.length}`));
       b.append(el('div', 'mc-epic', id === 'sem-epico' ? 'Sem épico' : id), el('div', 'mc-svc', e.nome || '—'));
       const stp = el('div', 'mc-etapas');
@@ -153,7 +168,10 @@ export function criarMeusCards(raiz) {
       r.append(el('span', 'mc-ponto'), el('span', null, `${nomeFase(fi)} · ${STL[st]}`), el('span', 'mc-fase', `· atualizado há ${age(e.upd)}`));
       b.append(r);
       if (ab.length) b.append(el('div', 'mc-det', `Abertos: ${ab.map((c) => `${c.prefixo || c.key} (${c.status})`).join(', ')}`));
+      const mrs = mrsDoEpico(e);
+      if (mrs.length) { const box = el('div', 'mc-mrs'); for (const m of mrs) box.append(linkMr(m)); b.append(box); }
       b.onclick = () => abrir(id);
+      b.onkeydown = (ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target === b) { ev.preventDefault(); abrir(id); } };
       g.append(b);
     }
   }
@@ -212,7 +230,9 @@ export function criarMeusCards(raiz) {
       for (const c of lst) {
         const li = el('li'), k = el('span');
         k.append(link(c.key));
-        li.append(k, el('span', 'mc-t', c.resumo), el('span', `mc-pilula p-${grupoCard(c)}`, c.status));
+        const t = el('span', 'mc-t', c.resumo);
+        for (const m of c.mrs || []) t.append(linkMr(m));
+        li.append(k, t, el('span', `mc-pilula p-${grupoCard(c)}`, c.status));
         ul.append(li);
       }
       corpo.append(ul);
