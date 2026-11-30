@@ -839,6 +839,26 @@ function autoteste() {
   const errosSchema = schema ? validarSchema(schema, e) : ['state.schema.json não encontrado'];
   errosSchema.forEach((x) => falhas.push(`CA1.1 schema: ${x}`));
 
+  // placar: botão de aprovar e opção recomendada contam como limpas; Explica melhor e 📝 Registrar não contam; escolha fica fora
+  {
+    const p = (ctx, chave, opcoes, explicacao) => ({ tipo: 'pergunta.abrir', contexto: ctx, tipoPergunta: 'checkpoint', chave, opcoes, explicacao });
+    const r = (ctx, texto) => ({ tipo: 'pergunta.responder', contexto: ctx, texto, ts: '2026-11-30T00:00:00Z' });
+    const pl = placar([
+      p('x', 'passo:a', ['Aprovar', 'Rejeitar']), r('x', 'Aprovar'),
+      p('x', 'passo:a', ['Iniciar o Congelamento (recomendada)', 'Esperar']), r('x', 'Iniciar o Congelamento'),
+      p('x', 'passo:a', ['Rodar agora', 'Depois'], '- **(a) Rodar agora:** já (recomendada)\n- **(b) Depois:** mais tarde'), r('x', 'Explica melhor'), r('x', 'Rodar agora'),
+      p('x', 'passo:a', ['Aprovar o ramo Migrar', 'Desligar']), r('x', '📝 Registrar o que foi feito até aqui'), r('x', 'Aprovar o ramo Migrar'),
+      { tipo: 'pergunta.abrir', contexto: 'x', tipoPergunta: 'escolha', opcoes: ['Seguir com todas as fatias'] }, r('x', 'Seguir com todas as fatias'),
+      p('y', 'plano', ['Rodar agora', 'Depois'], '- (a) Rodar agora\n- (b) Depois (recomendada)'), r('y', 'Rodar agora'),
+      p('y', 'plano'), r('y', 'Outra alternativa: verifica a triagem'),
+      p('z', 'passo:b', ['Começar', 'Explica melhor']), r('z', 'Começar'),
+      p('z', 'passo:b', ['Seguir com a 3b nas 5 fatias', 'Parar aqui'], '- **Seguir com a 3b (recomendada):** nas 5 fatias.'), r('z', 'Seguir com a 3b nas 5 fatias'),
+      p('z', 'passo:b', ['Seguir com a piloto', 'Seguir com todas as fatias']), r('z', 'Seguir com todas as fatias'),
+    ]);
+    checar(pl['passo:a'] && pl['passo:a'].total === 4 && pl['passo:a'].semAjuste === 4 && pl['passo:a'].sequencia === 4, `placar deveria contar 4 aprovações limpas em passo:a (veio ${JSON.stringify(pl['passo:a'])})`);
+    checar(pl['passo:b'] && pl['passo:b'].total === 3 && pl['passo:b'].semAjuste === 2 && pl['passo:b'].sequencia === 0, `placar: primeira opção sem marca e título marcado na explicação são limpas; a segunda opção sem marca é ajuste (veio ${JSON.stringify(pl['passo:b'])})`);
+    checar(pl.plano && pl.plano.total === 2 && pl.plano.semAjuste === 0 && pl.plano.sequencia === 0, `placar deveria contar a opção não recomendada e o texto livre como ajuste (veio ${JSON.stringify(pl.plano)})`);
+  }
   fs.rmSync(dir, { recursive: true, force: true });
   fs.rmSync(raizFalsa, { recursive: true, force: true });
   if (falhas.length) {
@@ -855,18 +875,65 @@ function autoteste() {
  * Para cada chave de checkpoint (spec, plano, passo:<id>), conta respostas e a sequência
  * atual de aprovações sem ajuste (resposta exatamente "Aprovar"/"ok"/"sim").
  */
+// Aprovação limpa (sem ajuste) é o botão de aprovar (a opção que começa com "Aprovar", ou o padrão do checkpoint), a
+// opção recomendada (marcada "(recomendada)" no botão ou no item da explicação) ou um "ok"/"sim" digitado. Texto livre
+// ("Outra alternativa: …"), Rejeitar e uma opção que não é a recomendada contam como ajuste. "Explica melhor" e o
+// 📝 Registrar não contam: a pergunta segue aberta. Portão de skill é `escolha` (nucleo.md) e fica fora do placar.
+const MARCA_RECOMENDADA = /\s*[([]\s*recomendad[ao]s?\s*[)\]]\s*\.?/i;
+const normTexto = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
+const normResposta = (t) => normTexto(String(t || '').replace(MARCA_RECOMENDADA, ' ')).replace(/[.!]+$/, '');
+
+/**
+ * Índice da opção recomendada: a marcada "(recomendada)" no botão; senão, o item da explicação marcado (pelo texto da
+ * opção, pelo título do item ou pela letra (a), (b)…); sem marca em lugar nenhum, a primeira (a recomendada vai primeiro).
+ */
+function recomendadaDe(opcoes, explicacao) {
+  const i = opcoes.findIndex((o) => MARCA_RECOMENDADA.test(o));
+  if (i >= 0) return i;
+  const linha = explicacao ? String(explicacao).split('\n').find((l) => MARCA_RECOMENDADA.test(l) && /^\s*(?:[-*+]|\d+[.)]|\(?[a-z]\))/i.test(l)) : null;
+  if (linha) {
+    const l = normTexto(linha);
+    const titulo = normTexto(linha.split(MARCA_RECOMENDADA)[0]).replace(/^(?:[-*+]|\d+[.)])\s*/, '').replace(/^\(?[a-z]\)\s*/, '').replace(/[:\s]+$/, '');
+    const ops = opcoes.map(normResposta);
+    const k = ops.findIndex((o) => o.length > 3 && (l.includes(o) || (titulo.length > 3 && o.includes(titulo))));
+    if (k >= 0) return k;
+    const m = linha.match(/\(([a-z])\)/i);
+    const j = m ? m[1].toLowerCase().charCodeAt(0) - 97 : -1;
+    if (j >= 0 && j < opcoes.length) return j;
+  }
+  return explicacao && /recomendad[ao]/i.test(explicacao) ? -1 : 0; // marcou em algum lugar que não deu para ligar a uma opção: não supõe
+}
+
+/** 'limpa', 'ajuste' ou 'neutra' (não conta e a pergunta segue aberta). */
+function classificarResposta(texto, pergunta) {
+  const bruto = String(texto || '').trim();
+  const t = normResposta(bruto);
+  if (!t || t === 'explica melhor' || bruto.startsWith('📝') || /^registrar o que foi feito/.test(t)) return 'neutra';
+  if (/^(aprovar|aprovado|aprovo|ok|sim|pode seguir|segue|seguir)$/.test(t)) return 'limpa';
+  const opcoes = pergunta.opcoes && pergunta.opcoes.length ? pergunta.opcoes : ['Aprovar', 'Rejeitar', 'Explica melhor'];
+  const i = opcoes.map(normResposta).indexOf(t);
+  if (i < 0) return 'ajuste'; // texto livre ou opção que não estava nos botões
+  if (/^aprov/.test(normResposta(opcoes[i]))) return 'limpa';
+  return i === recomendadaDe(opcoes, pergunta.explicacao) ? 'limpa' : 'ajuste';
+}
+
 function placar(eventos) {
   const abertas = new Map();
   const out = {};
   for (const ev of eventos) {
-    if (ev.tipo === 'pergunta.abrir' && ev.tipoPergunta === 'checkpoint') abertas.set(ev.contexto, ev.chave || 'sem-chave');
+    if (ev.tipo === 'pergunta.abrir') {
+      // só checkpoint entra; outra pergunta no mesmo contexto fecha o checkpoint que estava aberto sem contar
+      if (ev.tipoPergunta === 'checkpoint') abertas.set(ev.contexto, { chave: ev.chave || 'sem-chave', opcoes: ev.opcoes, explicacao: ev.explicacao });
+      else abertas.delete(ev.contexto);
+    }
     if (ev.tipo === 'pergunta.responder' && abertas.has(ev.contexto)) {
-      const chave = abertas.get(ev.contexto);
+      const p = abertas.get(ev.contexto);
+      const tipo = classificarResposta(ev.texto, p);
+      if (tipo === 'neutra') continue;
       abertas.delete(ev.contexto);
-      const limpo = /^\s*(aprovar|aprovado|ok|sim|pode seguir|segue)\s*\.?\s*$/i.test(ev.texto || '');
-      const r = out[chave] || (out[chave] = { total: 0, semAjuste: 0, sequencia: 0, ultima: null });
+      const r = out[p.chave] || (out[p.chave] = { total: 0, semAjuste: 0, sequencia: 0, ultima: null });
       r.total += 1;
-      if (limpo) { r.semAjuste += 1; r.sequencia += 1; } else r.sequencia = 0;
+      if (tipo === 'limpa') { r.semAjuste += 1; r.sequencia += 1; } else r.sequencia = 0;
       r.ultima = ev.ts;
     }
   }

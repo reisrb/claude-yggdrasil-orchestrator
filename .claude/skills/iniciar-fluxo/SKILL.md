@@ -47,6 +47,7 @@ Para cada tarefa `Tn`:
    - por que agora;
    - o que vai tocar;
    - como desfazer.
+   É só o pedido para iniciar a etapa. O portão da skill e as escolhas no meio dela vão como `--tipo escolha`, sem `--chave` (`nucleo.md`, "Checkpoint ou escolha"), e não entram no placar.
 2. Marque o início: `estado.js passo --contexto <id> --passo <passo> --status ACTIVE`.
 3. **Delegue** ao agente `skill-worker`. O prompt começa com:
    ```

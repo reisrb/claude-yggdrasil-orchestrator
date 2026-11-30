@@ -328,6 +328,31 @@ function selecionar(id) {
 }
 $('#voltar').addEventListener('click', () => selecionar(null));
 
+/**
+ * Qual opção a líder recomenda: a que vier marcada "(recomendada)" no próprio texto (a marca sai do botão e da
+ * resposta) ou, senão, o item da explicação marcado "(recomendada)", pelo texto da opção ou pela letra (a), (b)…
+ * Devolve { opcoes (sem a marca), rec (índice ou -1) }.
+ */
+function opcoesComRecomendada(brutas, explicacao) {
+  const MARCA = /\s*[([]\s*recomendad[ao]s?\s*[)\]]\s*\.?/i;
+  let rec = brutas.findIndex((o) => MARCA.test(o));
+  const opcoes = brutas.map((o) => String(o).replace(MARCA, ' ').replace(/\s{2,}/g, ' ').trim());
+  if (rec < 0 && explicacao) {
+    const norm = (t) => String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
+    const linha = String(explicacao).split('\n').find((l) => /recomendad[ao]/i.test(l) && /^\s*(?:[-*+]|\d+[.)])?\s*(?:\*\*)?\s*\(?[a-z]\)/i.test(l));
+    if (linha) {
+      const l = norm(linha);
+      rec = opcoes.findIndex((o) => norm(o).length > 3 && l.includes(norm(o)));
+      if (rec < 0) {
+        const m = linha.match(/\(([a-z])\)/i);
+        const i = m ? m[1].toLowerCase().charCodeAt(0) - 97 : -1;
+        if (i >= 0 && i < opcoes.length) rec = i;
+      }
+    }
+  }
+  return { opcoes, rec };
+}
+
 function renderizarDetalhe(state) {
   const c = contextoSel();
   posicionarCaixa();
@@ -365,11 +390,12 @@ function renderizarDetalhe(state) {
     $('#p-desde').textContent = ha(p.desde);
     desenharQuemPede(c, p);
     $('#p-texto').innerHTML = md(p.texto) + (p.explicacao ? `<div style="font-weight:400;color:#cfd3e6;margin-top:6px">${md(p.explicacao)}</div>` : '');
-    const opcoes = p.opcoes && p.opcoes.length ? p.opcoes : p.tipo === 'checkpoint' ? ['Aprovar', 'Rejeitar', 'Explica melhor'] : [];
-    const chave = JSON.stringify([p.id, opcoes]);
+    const brutas = p.opcoes && p.opcoes.length ? p.opcoes : p.tipo === 'checkpoint' ? ['Aprovar', 'Rejeitar', 'Explica melhor'] : [];
+    const { opcoes, rec } = opcoesComRecomendada(brutas, p.explicacao);
+    const chave = JSON.stringify([p.id, opcoes, rec]);
     if ($('#p-opcoes').dataset.chave !== chave) {
       $('#p-opcoes').dataset.chave = chave;
-      $('#p-opcoes').innerHTML = opcoes.map((o) => `<button type="button" class="btn${/^aprovar/i.test(o) ? ' primario' : ''}" data-opcao="${esc(o)}">${esc(o)}</button>`).join('');
+      $('#p-opcoes').innerHTML = opcoes.map((o, i) => `<button type="button" class="btn${i === rec || (rec < 0 && /^aprovar/i.test(o)) ? ' primario' : ''}" data-opcao="${esc(o)}"${i === rec ? ' title="opção recomendada pela líder"' : ''}>${esc(o)}${i === rec ? '<span class="p-rec">recomendada</span>' : ''}</button>`).join('');
     }
   }
   encaixarPergunta(c);

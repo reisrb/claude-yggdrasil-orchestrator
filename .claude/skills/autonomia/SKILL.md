@@ -9,6 +9,7 @@ description: Mostra o placar de confiança dos checkpoints (quantas aprovações
 2. Leia `checkpoints` e `overrides` em `orquestrador.json`.
 3. Monte a sugestão:
    - **candidato a `auto`**: sequência de 3 ou mais aprovações sem ajuste, ainda `manual`;
+   - **aprovação sem ajuste** é o botão de aprovar ou a opção recomendada (a marcada `(recomendada)` no botão ou na explicação; sem marca, a primeira). Texto livre, Rejeitar ou outra opção contam como ajuste; "Explica melhor" e o 📝 Registrar não contam. Portão de skill (`escolha`) fica fora;
    - **manter `manual`**: teve ajuste recente ou menos de 3 respostas;
    - ações externas (push, MR, merge, deploy) **nunca** entram, porque não são checkpoints: são sempre do usuário.
 4. Mostre uma tabela com: checkpoint, respostas, sequência, atual e sugestão.

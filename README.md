@@ -468,10 +468,14 @@ node .claude/office/estado.js pergunta --contexto <id> --tipo checkpoint|duvida|
   --chave passo:inventario --texto "Posso seguir?" --explicacao "…" --opcoes "Aprovar|Rejeitar|Explica melhor"
 ```
 No turno disparado pelo Office, o agente registra a pergunta e **encerra o turno**: esperar não custa nada. A resposta chega no turno seguinte.
+- **Opção recomendada:** a recomendada vai primeiro nos botões, com `(recomendada)` no fim do texto. O Office tira a marca, mostra o selo **recomendada** no botão e o destaca; sem marca nos botões, usa o item `(recomendada)` da explicação.
+- **Checkpoint ou escolha:** `checkpoint` é só o ok do modo aprendizado (`spec`, `plano` e `passo:<id>` para iniciar a etapa). O portão de uma skill e as escolhas no meio da etapa (fatias, ciclos, caminhos, impeditivos) vão como `escolha`, sem `--chave`, e ficam fora do placar.
 
 ### Modo aprendizado e autonomia
 - `orquestrador.json` → `checkpoints` (`spec`, `plano`, `passo`), cada um `manual` ou `auto`, com override por fluxo e passo em `overrides`.
 - `node .claude/office/estado.js placar` mostra, por checkpoint, quantas respostas houve e a sequência atual de aprovações sem ajuste.
+  - **Sem ajuste** é o botão de aprovar (a opção que começa com "Aprovar") ou a opção recomendada (marcada no botão ou na explicação; sem marca, a primeira), ou um "ok"/"sim" digitado.
+  - **Ajuste** é texto livre ("Outra alternativa: …"), Rejeitar ou outra opção. "Explica melhor" e o 📝 Registrar não contam: a pergunta segue aberta.
 - `/autonomia` sugere promover para `auto` o que teve 3 ou mais aprovações seguidas sem ajuste. **Só muda a config com o seu ok.**
 - **Relatório didático por etapa:** ao fechar cada passo, e em cada portão de skill, o orquestrador publica na Conversa para que a etapa serve, o que rodou (com os comandos), o que mudou, como desfazer e o próximo passo; o `skill-worker` publica uma linha por etapa da skill.
 - Auto mode é outra coisa: o `--permission-mode auto` do Claude Code decide **permissão de ferramenta**, e o modo aprendizado decide **o processo**.
