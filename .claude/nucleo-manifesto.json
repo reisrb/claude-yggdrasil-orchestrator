@@ -20,6 +20,8 @@
     ".claude/office/chats.js",
     ".claude/office/aprendizado.js",
     ".claude/office/biblioteca.js",
+    ".claude/office/meuscards.js",
+    ".claude/office/jira.js",
     ".claude/office/statusline-ponte.js",
     ".claude/office/app-windows/",
     ".claude/office/terminal.js",

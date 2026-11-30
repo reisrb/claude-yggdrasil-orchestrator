@@ -90,6 +90,10 @@ O nome vem da árvore que liga os nove mundos da mitologia nórdica: um tronco c
 <td><b>Caixa de atenção no topo, com filtro de concluídos</b><br><img src="docs/img/caixa-suspensa.png" alt="Caixa de atenção suspensa"></td>
 <td><b>Conversa em tela cheia, com a caixa de mensagem</b><br><img src="docs/img/conversa-cheia.png" alt="Conversa em tela cheia"></td>
 </tr>
+<tr>
+<td><b>Meus Cards: seus cards do Jira por épico, sempre atualizados</b><br><img src="docs/img/meus-cards.png" alt="Meus Cards"></td>
+<td></td>
+</tr>
 </table>
 
 ---
@@ -248,7 +252,7 @@ Outra opção: no Office, clique no **quadro de missões** (ou em **＋ Nova mis
 
 ## O Office
 
-`node .claude/office/server.js` (ou `/office`) abre o Office em `http://localhost:<porta>`. Ele tem seis visões (abas no topo), um painel lateral por contexto e, no topo, o botão da caixa de atenção e a barra com os limites de uso. As confirmações (parar um contexto, interromper para corrigir, excluir um chat) usam um popup próprio, centralizado, que se usa sem mouse: ← → (ou ↑ ↓) andam entre os botões, Enter aciona e Esc cancela.
+`node .claude/office/server.js` (ou `/office`) abre o Office em `http://localhost:<porta>`. Ele tem sete visões (abas no topo), um painel lateral por contexto e, no topo, o botão da caixa de atenção e a barra com os limites de uso. As confirmações (parar um contexto, interromper para corrigir, excluir um chat) usam um popup próprio, centralizado, que se usa sem mouse: ← → (ou ↑ ↓) andam entre os botões, Enter aciona e Esc cancela.
 
 ### Escritório
 Visão de cima, em pixel art, desenhada em Canvas e sem nenhuma imagem externa.
@@ -292,6 +296,17 @@ Em cima dos agentes só aparece o que pede você (o **!** e o erro), como na vis
 - **Visão geral**: todos os andares de uma vez, em grade, ocupando a tela inteira (o painel lateral some). Clicar entra no andar; clicar num personagem já abre a conversa. **Esc** volta.
 - **Painel de atenção**: no canto direito, quem precisa de você, deu erro ou pausou pelo limite, agrupado por andar ("aqui" e "em outro andar"). **ir ↗** leva ao andar e abre a conversa.
 - **Sala de chat**: cada chat aberto vira um personagem numa sala própria, separada das baias: digita enquanto o orquestrador responde e mostra 💬 quando é a sua vez.
+
+### Meus Cards (Jira)
+Ao lado do Escritório: os cards do Jira atribuídos a você, **um cartão por épico** (um serviço, um projeto), sempre atualizados.
+
+- **Cartão do épico:** chave, nome, quantos cards estão abertos do total, a **barra das etapas** (verde = passou, azul = onde está; roxo em validação, amarelo em publicação), a etapa e o estado, há quanto tempo mudou e os cards abertos com o status.
+- **Filtros** (Em andamento, Em validação, Publicação, Não iniciados, Concluídos), com a contagem, e **busca** por serviço ou card. O filtro fica guardado no navegador.
+- **Clique no cartão:** a folha com os cards do épico, abertos e concluídos, cada um com link para o Jira e o status.
+- **Atualizados recentemente:** os 20 cards que mudaram por último.
+- **Sempre atualizado:** o servidor lê o Jira direto pela API REST (sem passar pelo Claude, sem gastar token de modelo) ao subir e de novo a cada `intervaloSeg` (padrão 2 min). Com a aba aberta, a tela pega a leitura nova sozinha a cada 30 s; **Atualizar** força uma leitura na hora.
+- **Etapas:** cada card cai numa etapa pelo status (ex.: "Em revisão"), pelo prefixo `[...]` do resumo (ex.: `[Triagem]`) ou pela categoria do status no Jira; o épico fica na etapa do card aberto mais atrasado. O time descreve as próprias etapas em [`meusCards.fases`](#meus-cards-meuscards); sem elas, valem A fazer, Em andamento, Em revisão e Publicação.
+- Sem configuração, a aba explica o que falta. Com `--simular`, mostra um exemplo inventado (`PROJ-xx`).
 
 ### Painel
 Um cartão por grupo de trabalho:
@@ -423,7 +438,8 @@ O Office pode rodar sem terminal aberto, como um app do Windows: `.claude/office
 
 | Parâmetro | Efeito |
 |---|---|
-| `#/painel`, `#/fluxos`, `#/aprendizado`, `#/biblioteca`, `#/chats` | abre a visão |
+| `#/cards`, `#/painel`, `#/fluxos`, `#/aprendizado`, `#/biblioteca`, `#/chats` | abre a visão |
+| `#/cards?epico=<chave>` | Meus Cards com a folha de um épico aberta |
 | `#/chats?id=<contextoId>` · `#/chats?novo=1` | abre um chat · um chat novo |
 | `#/escritorio?andar=1` · `#/escritorio?vista=geral` | um andar · a visão geral |
 | `#/fluxos?ctx=catalogo&passo=<fluxo>:<etapa>` | abre o detalhe de uma etapa |
@@ -536,7 +552,8 @@ O **📝 Registrar** do Office usa esta skill por padrão: o rascunho mostra as 
     transcritos.js          # leitura incremental dos transcripts do Claude Code
     simulador.js            # modo --simular
     index.html, painel.js, estilo.css
-    terminal.js, fluxos.js, aprendizado.js, biblioteca.js, chats.js   # visões da página
+    terminal.js, fluxos.js, aprendizado.js, biblioteca.js, chats.js, meuscards.js   # visões da página
+    jira.js                 # Meus Cards: Jira pela API REST, relido em segundo plano (o token fica no servidor)
     dialogo.js              # popups: confirmação e popup rico (HTML com rolagem, campo de texto)
     registro.js             # os popups do 📝 Registrar (pedido e rascunho)
     markdown.js             # markdown da conversa
@@ -576,7 +593,8 @@ scripts/                    # instanciar.js, atualizar-nucleo.js, modelos/
     "habilitado": true,
     "permissionMode": "auto",
     "disallowedTools": ["Bash(git push:*)", "Bash(glab mr:*)", "Bash(gh pr:*)"]
-  }
+  },
+  "meusCards": { "site": "https://<empresa>.atlassian.net", "jql": "project = PROJ AND assignee = currentUser() ORDER BY updated DESC" }   // aba Meus Cards (veja abaixo)
 }
 ```
 
@@ -596,6 +614,28 @@ Onde e como o **📝 Registrar** anota o que foi feito. **O padrão do molde é 
 - **`resumo`** e **`onde`** são o que o popup do pedido mostra; **`instrucoes`** é o que a cópia segue para montar o rascunho e gravar.
 - **`permitir`** é a lista do que a gravação libera, além de leitura e de `estado.js registro`; o gancho `paralelo.js` nega o resto. `Skill(nome)` libera uma skill; `Edit(caminho)` e `Write(caminho)` aceitam caminho relativo à pasta do orquestrador ou absoluto, com `*`; `Bash(comando *)` vale por comando. Ponha só o que a gravação precisa: nada de Agent, de MCP que transiciona tickets nem de Bash genérico.
 - O rascunho é sempre só leitura: a cópia lê o destino (a página, a tarefa, o arquivo) para não repetir o que já está lá e mostra exatamente o que muda. Nada é gravado sem o **Aprovar** do popup.
+
+### Meus Cards (`meusCards`)
+A aba [Meus Cards](#meus-cards-jira) lê o Jira Cloud direto pela API REST (`POST /rest/api/3/search/jql`), com e-mail e token da API da Atlassian:
+```jsonc
+"meusCards": {
+  "titulo": "Meus Cards",                          // nome no topo da aba
+  "site": "https://<empresa>.atlassian.net",
+  "jql": "project = PROJ AND assignee = currentUser() ORDER BY updated DESC",
+  "email": "voce@empresa.com",                     // ou a variável JIRA_EMAIL (ou GOVERNANCA_JIRA_EMAIL)
+  "tokenEnv": "JIRA_API_TOKEN",                    // variável de ambiente com o token (padrão JIRA_API_TOKEN)
+  "intervaloSeg": 120,                             // releitura em segundo plano (mínimo 30)
+  "fases": [                                       // etapas da barra, na ordem; sem a chave valem as genéricas
+    { "nome": "Triagem", "prefixos": ["Triagem"] },               // pelo "[Triagem] ..." do resumo
+    { "nome": "Desenvolvimento", "padrao": true },                // quem não casar com nada
+    { "nome": "Revisão", "status": ["revis", "valida"], "grupo": "validacao" },   // trecho do status, sem acento
+    { "nome": "Publicação", "status": ["deploy", "produ"], "grupo": "publicacao" }
+  ]
+}
+```
+- **O token nunca sai do servidor:** ele lê a variável do ambiente em que subiu (no app do Windows com WSL, o do `bash -lic`) e só manda à tela os campos dos cards. Trocou o token? Reinicie o servidor.
+- **Casamento das etapas:** primeiro o `status` (trecho do nome do status), depois os `prefixos` (o `[...]` do resumo), depois a `categoria` do status no Jira (`new` ou `indeterminate`); quem não casar vai para a etapa `padrao`. `grupo` põe o épico nos filtros Em validação ou Publicação.
+- **Erros** aparecem na aba com o que fazer: sem `site`, sem token, sem e-mail, credencial recusada (o Jira às vezes responde 200 como anônimo e avisa só no cabeçalho `X-Seraph-LoginReason`; o servidor trata como credencial errada) e JQL inválida. Até 1000 cards por leitura (10 páginas de 100).
 
 ### Fluxo (`time/fluxos/<id>.json`)
 ```json
@@ -703,6 +743,7 @@ Escuta só em `127.0.0.1` e `::1`. As rotas `POST` exigem o header `X-Orq-Token`
 | GET | `/state` | estado + catálogo (skills, agents, fluxos, repos) + tema + config |
 | GET | `/contextos/:id/conversa` | conversa resumida |
 | GET | `/aprendizado` | lições por skill, diário por repo, execuções, placar e maturidade |
+| GET | `/meus-cards` | os cards do Jira da aba Meus Cards (`?forcar=1` lê o Jira na hora; sem ele, a última leitura do segundo plano) |
 | GET | `/contextos/:id/terminal` | SSE com as entradas do transcript (`?desde=N` = JSON por polling) |
 | POST | `/trigger` | `{fluxoId, repo, nota?}` cria um contexto e inicia o turno |
 | POST | `/imagem` | `{tipo, dados}` (base64, até 8 MB; png, jpg, gif ou webp) guarda a imagem e devolve `{caminho, url}`; o caminho vai no texto como `[imagem: <caminho>]` |
@@ -744,6 +785,7 @@ Escuta só em `127.0.0.1` e `::1`. As rotas `POST` exigem o header `X-Orq-Token`
 
 - O servidor escuta **só no loopback**. Toda escrita exige token e `Origin`/`Host` locais, e fluxos e repos são validados contra o catálogo.
 - O `spawn` do `claude` roda sem shell, com o prompt pelo stdin.
+- **Meus Cards** só lê o Jira (busca por JQL). O token da API fica na variável de ambiente do servidor e nunca vai para a página nem para o estado.
 - Os turnos disparados pelo Office rodam com:
   - `--permission-mode auto`;
   - `--disallowedTools` para push, MR e PR;

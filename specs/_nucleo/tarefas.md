@@ -78,6 +78,7 @@
 | T71 | **Líder trabalhando no acompanhamento em segundo plano**: `worker.resumo` sem worker vivo (ou com o contexto EM_ESPERA) grava `segundoPlano` ({ resumo, ts }); o `/state` só o entrega com sinal de até 5 min (`SEGUNDO_PLANO_MS`), e a cena desenha a líder em espera rodando, com o que roda em cima, em vez da tela desligada (v0.5.18) |
 | T72 | **Resposta sem duplicar**: `estado.js resposta` não grava de novo quando não há pergunta aberta e a última fala sua na conversa tem o mesmo texto (o Office já gravou ao enviar); o `nucleo.md` diz que no turno do Office a resposta já chega registrada. A repetição duplicava a fala e punha a resposta numa decisão antiga ainda sem resposta (v0.5.18) |
 | T73 | **Popups pelo teclado**: em `dialogo.js`, ← → (ou ↑ ↓) andam entre os botões (dentro de caixa de texto ficam com o campo), Enter ou espaço acionam; o botão em foco aparece contornado já ao abrir (v0.5.18) |
+| T74 | **Meus Cards** (aba ao lado do Escritório): `jira.js` lê o Jira Cloud direto pela API REST (`/rest/api/3/search/jql`, e-mail e token do ambiente, credencial recusada também pelo `X-Seraph-LoginReason`), relê em segundo plano a cada `meusCards.intervaloSeg` e responde em `GET /meus-cards` (`?forcar=1`); `meuscards.js` mostra um cartão por épico com a barra das etapas (`meusCards.fases`: status, prefixo `[...]`, categoria, padrão), filtros, busca, recentes, folha do épico e link direto `#/cards?epico=`; a aba aberta pega a leitura nova a cada 30 s; `--simular` traz um exemplo inventado. Núcleo v0.5.20. |
 
 ## Como verificar
 

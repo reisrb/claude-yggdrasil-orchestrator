@@ -1198,6 +1198,15 @@ const fluxos = criarFluxos($('#pagina-fluxos'), {
 });
 const aprendizado = criarAprendizado($('#pagina-aprendizado'));
 const biblioteca = criarBiblioteca($('#pagina-biblioteca'), { api, toast });
+// Meus Cards por import dinâmico: com um servidor que ainda não serve o meuscards.js (a tela se atualiza sozinha,
+// o servidor só ao reiniciar), o resto do Office segue funcionando e a aba só pede para reiniciar
+let meusCards = { mostrar() {}, esconder() {} };
+import('./meuscards.js').then(({ criarMeusCards }) => {
+  meusCards = criarMeusCards($('#pagina-cards'));
+  if (visao === 'cards') meusCards.mostrar(new URLSearchParams(location.hash.split('?')[1] || '').get('epico'));
+}).catch(() => {
+  $('#pagina-cards').innerHTML = '<div class="mc-corpo"><div class="mc-aviso ruim">O servidor do Office ainda não tem a aba Meus Cards: ele precisa reiniciar (menu da bandeja, "Reiniciar o servidor", quando nenhum turno estiver rodando).</div></div>';
+});
 const registroUI = criarRegistro({
   api, toast, esc,
   rotulo: (c) => (c.fluxoId === 'chat' ? `chat "${c.titulo || c.repo}"` : rotuloContexto(c)),
@@ -1237,12 +1246,13 @@ function renderizarLimites(l) {
 function rota() {
   const [nome, q] = location.hash.replace(/^#\/?/, '').split('?');
   const alvo = nome === 'atlas' ? 'fluxos' : nome;
-  visao = ['painel', 'fluxos', 'aprendizado', 'biblioteca', 'chats'].includes(alvo) ? alvo : 'escritorio';
+  visao = ['cards', 'painel', 'fluxos', 'aprendizado', 'biblioteca', 'chats'].includes(alvo) ? alvo : 'escritorio';
   document.body.dataset.visao = visao;
   definirConvCheia(false);
   abrirCaixa(false);
   document.querySelectorAll('[data-visao]').forEach((a) => a.classList.toggle('ativa', a.dataset.visao === visao));
   $('#palco').hidden = visao !== 'escritorio';
+  $('#pagina-cards').hidden = visao !== 'cards';
   $('#pagina-painel').hidden = visao !== 'painel';
   $('#pagina-fluxos').hidden = visao !== 'fluxos';
   $('#pagina-aprendizado').hidden = visao !== 'aprendizado';
@@ -1266,6 +1276,7 @@ function rota() {
   }
   if (visao === 'aprendizado') aprendizado.mostrar(); else aprendizado.esconder();
   if (visao === 'biblioteca') biblioteca.mostrar();
+  if (visao === 'cards') meusCards.mostrar(new URLSearchParams(q || '').get('epico')); else meusCards.esconder(); // link direto: #/cards?epico=<chave>
   if (dados) renderizar();
 }
 window.addEventListener('hashchange', rota);

@@ -44,6 +44,7 @@ function iniciarClaude(argv, opcoes) {
   return spawn(c.cmd, [...c.pre, ...argv], { windowsHide: true, ...resto });
 }
 const { Transcricao, detalhesFerramenta } = require('./transcritos.js');
+const { criarMeusCards } = require('./jira.js');
 
 const args = process.argv.slice(2);
 const arg = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : undefined; };
@@ -154,6 +155,9 @@ if (SIMULAR) {
   };
   sim = criarSimulador({ loja: lojaSim, atividade: (id, quem, tipo, alvo) => anotarAtividade(id, quem, tipo, alvo) });
 }
+
+// Meus Cards: os cards do Jira atribuídos ao usuário, lidos direto pela API REST e relidos em segundo plano (jira.js)
+const meusCards = criarMeusCards({ config: () => config().meusCards, simular: SIMULAR });
 
 // chat livre: um contexto sem fluxo nem repositório, só a conversa (não aparece no catálogo)
 const FLUXO_CHAT = { id: E.FLUXO_CHAT, nome: 'Chat livre', missao: 'Conversa livre com o orquestrador', descricao: '', passos: [], oculto: true };
@@ -492,7 +496,7 @@ async function lerAtividadeDosHooks() {
 }
 
 /* recarga em background: nada disso roda no caminho de uma requisição */
-const ESTATICOS = ['index.html', 'painel.js', 'chats.js', 'dialogo.js', 'registro.js', 'fluxos.js', 'aprendizado.js', 'biblioteca.js', 'terminal.js', 'markdown.js', 'imagens.js', 'favicon.svg', 'estilo.css', 'escritorio/motor.js', 'escritorio/cena.js', 'escritorio/mapa.js', 'escritorio/sprites.js'];
+const ESTATICOS = ['index.html', 'painel.js', 'chats.js', 'dialogo.js', 'registro.js', 'fluxos.js', 'aprendizado.js', 'biblioteca.js', 'meuscards.js', 'terminal.js', 'markdown.js', 'imagens.js', 'favicon.svg', 'estilo.css', 'escritorio/motor.js', 'escritorio/cena.js', 'escritorio/mapa.js', 'escritorio/sprites.js'];
 async function recarregarEstaticos() {
   for (const rel of ESTATICOS) {
     const abs = path.join(OFFICE, rel);
@@ -2015,6 +2019,7 @@ async function atender(req, res) {
         return enviar(res, c ? 200 : 404, c ? { decisoes: c.decisoes || [] } : { erro: 'contexto não encontrado' });
       }
       if (rota === '/aprendizado') return enviar(res, 200, await montarAprendizado());
+      if (rota === '/meus-cards') return enviar(res, 200, await meusCards.ler(url.searchParams.get('forcar') === '1'));
       const term = rota.match(/^\/contextos\/([^/]+)\/terminal$/);
       if (term) {
         const c = contexto(decodeURIComponent(term[1]));
@@ -2090,6 +2095,7 @@ recarregarEstaticos().then(() => servidor6.listen(PORTA, '::1')).catch(() => {})
   // só depois de conseguir a porta: a recuperação marca turnos interrompidos e o refresco grava o state.json
   recuperarAoIniciar();
   setInterval(refrescar, 1000);
+  meusCards.iniciar(); // Meus Cards sempre atualizado: relê o Jira em segundo plano
   console.log(`Office ${SIMULAR ? '(SIMULAÇÃO) ' : ''}em http://localhost:${PORTA}  ·  raiz ${RAIZ}`);
   if (SIMULAR) {
     // dois contextos de demonstração para o escritório já abrir com vida
