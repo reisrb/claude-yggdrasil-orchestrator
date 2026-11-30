@@ -304,6 +304,8 @@ Ao lado do Escritório: os cards do Jira atribuídos a você, **um cartão por �
 - **Filtros** (Em andamento, Em validação, Publicação, Não iniciados, Concluídos), com a contagem, e **busca** por serviço ou card. O filtro fica guardado no navegador.
 - **Clique no cartão:** a folha com os cards do épico, abertos e concluídos, cada um com link para o Jira e o status.
 - **Link da MR:** as MRs do GitLab (`…/-/merge_requests/N`) e os PRs do GitHub citados nos comentários dos cards aparecem como **MR !N**: no cartão do épico, sem repetir, e em cada card da folha. O clique abre a MR. A busca também acha pela MR (`!22`). Campos a mais onde procurar: `meusCards.camposMr`.
+- **Para subir em prod:** na folha do épico, a nota `time/subida-prod/<CHAVE>.md`, que o orquestrador escreve quando um ciclo altera algo que precisa ir a produção (secret, variável, parâmetro, config de deploy, script de banco): chave, origem do valor (nunca o valor), diferença entre homologação e produção, como conferir. As notas ficam fora do git.
+- **Acessos:** a faixa no topo mostra as conferências de [`acessos`](#acessos-por-etapa-acessos) (✔ ou ✘, com o que fazer no título) e o botão **Conferir agora**.
 - **Atualizados recentemente:** os 20 cards que mudaram por último.
 - **Sempre atualizado:** o servidor lê o Jira direto pela API REST (sem passar pelo Claude, sem gastar token de modelo) ao subir e de novo a cada `intervaloSeg` (padrão 2 min). Com a aba aberta, a tela pega a leitura nova sozinha a cada 30 s; **Atualizar** força uma leitura na hora.
 - **Etapas:** cada card cai numa etapa pelo status (ex.: "Em revisão"), pelo prefixo `[...]` do resumo (ex.: `[Triagem]`) ou pela categoria do status no Jira; o épico fica na etapa do card aberto mais atrasado. O time descreve as próprias etapas em [`meusCards.fases`](#meus-cards-meuscards); sem elas, valem A fazer, Em andamento, Em revisão e Publicação.
@@ -427,6 +429,8 @@ O Office pode rodar sem terminal aberto, como um app do Windows: `.claude/office
   - O contexto **sai da baia** e vai para a **área interditada** do escritório, no canto superior direito, atrás do balcão de verificação (fita zebrada amarela e preta, cone e placa de proibido): a líder fica de pé lá, com a placa ⛔. Não conta como "esperando você" nem ocupa vaga de missão. Com turno rodando, o turno é encerrado e os agentes em andamento ficam anotados para a líder relançar só eles.
   - Nos **Fluxos**, a faixa fica avermelhada, a etapa onde parou fica vermelha com ⛔, e o filtro **⛔ Bloqueados** mostra só esses.
   - Na caixa de atenção, fica separado em **⛔ Bloqueados · aguardando pendência**. O selo **bloqueado** é vermelho; clicar nele explica o que está pendente, de quem e desde quando. Na conversa, o **Resumo** vermelho no fim mostra a pendência, com **Desbloquear**.
+  - **O que destrava** (opcional): o que precisa acontecer para seguir (ex.: "QA confirmar o ambiente"). Aparece na pendência, e a líder confere isso primeiro ao desbloquear. Pelo terminal: `estado.js bloquear ... --destrava "<o quê>"`.
+  - **Depois de 7 dias**, a pendência mostra ⏰ "vale cobrar" quem segura. `node .claude/office/estado.js bloqueios` lista os bloqueados em JSON (motivo, de quem, desde, o que destrava), para levar a um quadro ou planilha.
   - **Fica guardado até você desbloquear**, mesmo com o servidor reiniciado e por dias: é um evento no histórico do Office, e a sessão do Claude continua a mesma.
   - **Para seguir**, escreva na conversa o que mudou (ex.: "pronto, acesso liberado") ou clique em **Desbloquear**: o fluxo volta para uma baia e a líder recebe a pendência e a sua mensagem, confere (sem ler valor de segredo) e segue de onde parou. Uma pergunta que a líder registre enquanto está bloqueado entra na pendência.
 - **⏸ Pausar** (enquanto o turno roda): congela a líder e os agentes onde estão (o turno e tudo o que ele abriu recebem `SIGSTOP`). Eles aparecem dormindo no escritório e no Painel, e o contexto fica **pausado**, sem perder a baia. **Retomar** acorda (`SIGCONT`) e continua do ponto exato, sem relançar nada. Mensagem escrita durante a pausa vai para a fila (⏱); Corrigir e Parar continuam valendo. Numa pausa longa, prazos internos do turno (ex.: o tempo máximo de um comando) podem vencer ao acordar, e a líder refaz só aquele comando. Se o servidor reiniciar com o contexto pausado, ele vira erro e o Retomar começa um turno novo.
@@ -599,7 +603,8 @@ scripts/                    # instanciar.js, atualizar-nucleo.js, modelos/
     "permissionMode": "auto",
     "disallowedTools": ["Bash(git push:*)", "Bash(glab mr:*)", "Bash(gh pr:*)"]
   },
-  "meusCards": { "site": "https://<empresa>.atlassian.net", "jql": "project = PROJ AND assignee = currentUser() ORDER BY updated DESC" }   // aba Meus Cards (veja abaixo)
+  "meusCards": { "site": "https://<empresa>.atlassian.net", "jql": "project = PROJ AND assignee = currentUser() ORDER BY updated DESC" },  // aba Meus Cards (veja abaixo)
+  "acessos": { "git": { "rotulo": "Git", "conferir": "git --version", "resolver": "instale o git" } }   // prontidão por etapa (veja abaixo)
 }
 ```
 
@@ -631,6 +636,7 @@ A aba [Meus Cards](#meus-cards-jira) lê o Jira Cloud direto pela API REST (`POS
   "tokenEnv": "JIRA_API_TOKEN",                    // variável de ambiente com o token (padrão JIRA_API_TOKEN)
   "intervaloSeg": 120,                             // releitura em segundo plano (mínimo 30)
   "camposMr": ["customfield_12345"],              // campos a mais onde procurar link de MR/PR (os comentários já entram)
+  "camposExtras": ["customfield_10001", "labels", "issuelinks"],  // campos a mais, simplificados, em issue.extra (para regras do time)
   "fases": [                                       // etapas da barra, na ordem; sem a chave valem as genéricas
     { "nome": "Triagem", "prefixos": ["Triagem"] },               // pelo "[Triagem] ..." do resumo
     { "nome": "Desenvolvimento", "padrao": true },                // quem não casar com nada
@@ -639,6 +645,21 @@ A aba [Meus Cards](#meus-cards-jira) lê o Jira Cloud direto pela API REST (`POS
   ]
 }
 ```
+`camposExtras` chega simplificado em `issue.extra`: opção vira o valor, pessoa vira o nome, link entre tickets vira `{ tipo, chave, status }` e texto rico vira texto (cortado). É a base para uma instância calcular regras do time (etapa por épico, alertas) sem consulta a mais. O `jira.js` também exporta `buscar()` e `opcoes()` para uma consulta extra (ex.: os tickets ligados).
+
+### Acessos por etapa (`acessos`)
+Antes de cada etapa, o orquestrador confere os acessos que ela usa, sem gastar token, e bloqueia **antes** de começar quando falta algo, em vez de descobrir no meio:
+```jsonc
+"acessos": {
+  "git":        { "rotulo": "Git", "conferir": "git --version", "resolver": "instale o git" },
+  "jira-token": { "rotulo": "Token do Jira", "conferir": "test -n \"$JIRA_API_TOKEN\"", "resolver": "defina JIRA_API_TOKEN e reinicie o Office" },
+  "docker":     { "rotulo": "Docker", "conferir": "docker info", "resolver": "suba o Docker", "timeoutSeg": 15 }
+}
+```
+- `conferir` é um comando de shell que sai com 0 quando está tudo certo. Ele só testa presença: a saída nunca é mostrada, e nada de imprimir credencial.
+- Cada passo do fluxo declara o que usa: `"acessos": ["git"]` (obrigatórios) e `"acessosOpcionais": [...]`; o `preparo` do passo também pode ter os seus.
+- `node .claude/office/acessos.js` mostra o painel; `--passo <id> [--fluxo <id>]` confere uma etapa (sai com 1 se faltar obrigatório e imprime o `estado.js bloquear --motivo acesso --destrava ...` sugerido); `--forcar` confere de novo (a leitura vale 10 min).
+- **`preparo`** (no passo): trabalho só leitura que a líder manda fazer antes da etapa, mesmo quando ela é do usuário (`executor: eng`), por exemplo levantar a evidência que ele vai usar para decidir. Veja a skill `/iniciar-fluxo`.
 - **O token nunca sai do servidor:** ele lê a variável do ambiente em que subiu (no app do Windows com WSL, o do `bash -lic`) e só manda à tela os campos dos cards. Trocou o token? Reinicie o servidor.
 - **Casamento das etapas:** primeiro o `status` (trecho do nome do status), depois os `prefixos` (o `[...]` do resumo), depois a `categoria` do status no Jira (`new` ou `indeterminate`); quem não casar vai para a etapa `padrao`. `grupo` põe o épico nos filtros Em validação ou Publicação.
 - **Erros** aparecem na aba com o que fazer: sem `site`, sem token, sem e-mail, credencial recusada (o Jira às vezes responde 200 como anônimo e avisa só no cabeçalho `X-Seraph-LoginReason`; o servidor trata como credencial errada) e JQL inválida. Até 1000 cards por leitura (10 páginas de 100).

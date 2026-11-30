@@ -17,8 +17,10 @@
  *   node .claude/office/estado.js contexto concluir --repo R [--resumo T]
  *   node .claude/office/estado.js registro --contexto ID --resumo T      (fim de um registro do botão Registrar)
  *   node .claude/office/estado.js recado --contexto ID --texto T         (conversa paralela: decisão para a líder, que recebe no próximo passo)
- *   node .claude/office/estado.js bloquear --contexto ID --motivo decisao|acesso|credencial|area|outro --texto T [--quem Q]
- *        (bloqueado por pendência externa: decisão, acesso, credencial, outra área; vai para a sala de bloqueados)
+ *   node .claude/office/estado.js bloquear --contexto ID --motivo decisao|acesso|credencial|area|outro --texto T [--quem Q] [--destrava D]
+ *        (bloqueado por pendência externa: decisão, acesso, credencial, outra área; vai para a sala de bloqueados;
+ *         --destrava: o que precisa acontecer para seguir)
+ *   node .claude/office/estado.js bloqueios   (os contextos bloqueados em JSON: motivo, de quem, desde, o que destrava)
  *   node .claude/office/estado.js status | placar | projetar | autoteste | liberar-guarda [minutos]
  *   node .claude/office/estado.js skill ativar|desativar <nome> | skill lista
  *   (pergunta aceita --chave spec|plano|passo:<id>, usada pelo placar de autonomia)
@@ -397,6 +399,8 @@ function projetar(eventos, { fluxos = {}, config = {} } = {}) {
           motivo: MOTIVOS_BLOQUEIO.includes(ev.motivo) ? ev.motivo : 'outro',
           texto: cortar(String(ev.texto || ''), 600),
           quem: ev.quem ? cortar(String(ev.quem), 120) : (anterior && !ev.texto ? anterior.quem : null), // a área ou pessoa de quem depende
+          // o que destrava; sem o campo no evento, mantém o anterior; vazio limpa
+          destrava: ev.destrava !== undefined ? (ev.destrava ? cortar(String(ev.destrava), 300) : null) : (anterior ? anterior.destrava || null : null),
           desde: anterior ? anterior.desde : ev.ts, // trocar o texto não zera o "desde"
           por: ev.por === 'lider' ? 'lider' : 'voce',
           pergunta: c.pergunta ? cortar(c.pergunta.texto, 600) : (anterior ? anterior.pergunta : null),
@@ -1110,7 +1114,7 @@ function cli(argv) {
       const id = alvo();
       const motivo = op.motivo || 'outro';
       if (!MOTIVOS_BLOQUEIO.includes(motivo)) throw new Error(`--motivo deve ser ${MOTIVOS_BLOQUEIO.join('|')}`);
-      loja.registrar({ tipo: 'contexto.bloqueio', contexto: id, motivo, texto: cortar(exigir('texto'), 600), ...(op.quem ? { quem: cortar(op.quem, 120) } : {}), por: 'lider' });
+      loja.registrar({ tipo: 'contexto.bloqueio', contexto: id, motivo, texto: cortar(exigir('texto'), 600), ...(op.quem ? { quem: cortar(op.quem, 120) } : {}), ...(op.destrava ? { destrava: cortar(op.destrava, 300) } : {}), por: 'lider' });
       console.log('Bloqueado (aguardando pendência): foi para a área de bloqueados. Encerre o turno: quando o ENG escrever que resolveu, o Office desbloqueia e retoma com a mensagem dele.');
       break;
     }
@@ -1185,6 +1189,16 @@ function cli(argv) {
     case 'status':
       imprimirStatus(projetar(loja.lerEventos(), opts));
       break;
+    case 'bloqueios': {
+      // os contextos bloqueados, para levar a quem acompanha (planilha, quadro, standby do time)
+      const lista = projetar(loja.lerEventos(), opts).contextos.filter((c) => c.status === 'BLOQUEADO' && c.bloqueio).map((c) => ({
+        contexto: c.id, repo: c.repo, motivo: c.bloqueio.motivo, texto: c.bloqueio.texto, quem: c.bloqueio.quem || null,
+        desde: c.bloqueio.desde ? String(c.bloqueio.desde).slice(0, 10) : null, destrava: c.bloqueio.destrava || null,
+        dias: c.bloqueio.desde ? Math.floor((Date.now() - Date.parse(c.bloqueio.desde)) / 86400000) : null,
+      }));
+      console.log(JSON.stringify(lista, null, 2));
+      break;
+    }
     case 'autoteste':
       return autoteste();
     default:

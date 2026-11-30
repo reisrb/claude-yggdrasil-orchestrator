@@ -39,9 +39,12 @@ Siga o `nucleo.md`. Este é o roteiro.
 - **`desativado`**: o passo está fora do fluxo por decisão do usuário. Não planeje, não execute e não marque; siga direto para a etapa seguinte. Se achar que ele faz falta neste repo, diga ao usuário: só ele reativa.
 - **`quando`** (ramo): numa bifurcação, siga só o ramo cuja condição foi decidida (ex.: a decisão registrada na etapa anterior) e marque as etapas do outro ramo como BLOCKED (`estado.js passo ... --status BLOCKED --resumo "ramo não seguido"`).
 - **Fluxo com `alvo: jira`**: o "repo" do contexto é a chave do card ou Epic. Não há pasta em `repos/` a menos que uma etapa traga o repositório do serviço.
+- **`preparo`** (no passo): trabalho só leitura que o orquestrador faz **antes** da etapa, por um `skill-worker`, mesmo quando a etapa é `eng` (ex.: levantar a evidência que o usuário vai usar para decidir). Campos: `skill`, `papel`, `quando`, `comando`, `saida` e, se houver, `acessos`. A linha `[orq]` usa `passo=<passo> skill=<skill do preparo> papel=<papel do preparo>`. O worker guarda a saída em `specs/<repo>/<ciclo>/<skill do preparo>/`; você publica o resultado no relatório didático e só então segue para a etapa (na `eng`, a pergunta ao usuário).
+- **`acessos` e `acessosOpcionais`** (no passo e no `preparo`): ids definidos em `orquestrador.json → acessos` (rótulo, comando que confere, o que fazer quando falta). Conferência no passo 3.0 abaixo.
 
 ## 3. Execução, uma tarefa por vez
 Para cada tarefa `Tn`:
+0. **Acessos da etapa** (zero token, antes do checkpoint): `node .claude/office/acessos.js --passo <passo> --fluxo <fluxo> --contexto <id>` (e `--preparo` antes do preparo). Saída 1 = falta acesso obrigatório: **não** comece a etapa; bloqueie com o comando que ele imprime (`--motivo acesso`, `--destrava`) e encerre o turno. Opcional faltando: siga e diga na explicação do checkpoint o que fica de fora. A leitura vale 10 min; depois que o usuário disser que resolveu, use `--forcar`. Sem `acessos` no passo, não há o que conferir.
 1. **Checkpoint `passo`**, se for `manual`: pergunte com `--chave passo:<id>`. Na explicação, em linguagem simples:
    - o que a skill faz;
    - por que agora;

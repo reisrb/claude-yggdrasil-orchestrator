@@ -1044,10 +1044,18 @@ function htmlResumoBloqueio(c) {
   return `<div class="msg bloqueio-resumo">
     <div class="bl-titulo">⛔ Bloqueado · ${esc(MOTIVO_BLOQUEIO[b.motivo] || 'pendência')}${b.quem ? ` · de ${esc(b.quem)}` : ''}</div>
     <div class="bl-texto">${md(b.texto || '')}</div>
+    ${b.destrava ? `<div class="bl-destrava">🔓 Destrava quando: ${esc(b.destrava)}</div>` : ''}
     ${b.pergunta ? `<div class="bl-pergunta">❓ ${esc(b.pergunta)}</div>` : ''}
+    ${htmlCobrar(b)}
     <div class="bl-meta">${b.por === 'lider' ? 'A líder bloqueou' : 'Você bloqueou'} em ${esc(new Date(b.desde).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }))} (${esc(ha(b.desde))}). Quando resolver, escreva aqui o que mudou: a líder confere e retoma de onde parou.</div>
     <div class="bl-acoes"><button type="button" class="btn mini primario" data-desbloquear>✅ Desbloquear</button><button type="button" class="btn mini" data-explicar-bloqueio>o que está pendente?</button></div>
   </div>`;
+}
+
+/** Bloqueio com mais de 7 dias pede cobrança de quem segura. */
+function htmlCobrar(b) {
+  const dias = b && b.desde ? Math.floor((Date.now() - Date.parse(b.desde)) / 86400000) : 0;
+  return dias > 7 ? `<div class="bl-cobrar">⏰ Parado há ${dias} dias${b.quem ? `: vale cobrar ${esc(b.quem)}` : ': vale cobrar quem segura'}.</div>` : '';
 }
 
 async function pedirBloqueio(c) {
@@ -1057,7 +1065,9 @@ async function pedirBloqueio(c) {
     <h4>Bloqueado por</h4>
     <div class="dlg-opcoes">${Object.entries(MOTIVO_BLOQUEIO).map(([k, r]) => `<label><input type="radio" name="motivo" value="${k}"${(b.motivo || 'acesso') === k ? ' checked' : ''}> ${esc(r)}</label>`).join('')}</div>
     <h4>De quem depende (área ou pessoa, opcional)</h4>
-    <input class="dlg-input" name="quem" maxlength="120" placeholder="ex.: Infra/Cloud, QA, gestor, time de dados" value="${esc(b.quem || '')}">`;
+    <input class="dlg-input" name="quem" maxlength="120" placeholder="ex.: Infra/Cloud, QA, gestor, time de dados" value="${esc(b.quem || '')}">
+    <h4>O que destrava (opcional)</h4>
+    <input class="dlg-input" name="destrava" maxlength="300" placeholder="ex.: QA confirmar o ambiente de homologação; acesso liberado pela Infra" value="${esc(b.destrava || '')}">`;
   const r = await dialogo({
     titulo: `${c.status === 'BLOQUEADO' ? 'Editar a pendência de' : 'Bloquear'} ${rotuloContexto(c)}`, icone: '⛔', html,
     campo: { rotulo: 'O que falta para seguir', placeholder: 'ex.: acesso ao RDS de homologação; credencial do banco da QA; decisão do gestor sobre o escopo', valor: b.texto || '' },
@@ -1065,7 +1075,7 @@ async function pedirBloqueio(c) {
   });
   if (!r || r.valor !== 'sim') return;
   try {
-    await api('/bloquear', { contextoId: c.id, motivo: r.campos.motivo, quem: r.campos.quem, texto: r.texto });
+    await api('/bloquear', { contextoId: c.id, motivo: r.campos.motivo, quem: r.campos.quem, destrava: r.campos.destrava || '', texto: r.texto });
     toast(c.status === 'BLOQUEADO' ? '⛔ Pendência atualizada.' : '⛔ Bloqueado: o fluxo foi para a sala de bloqueados. Escreva na conversa quando resolver.');
   } catch (e) { toast(e.message, true); } finally { assinaturaConversa = ''; atualizarJa(); }
 }
@@ -1076,6 +1086,8 @@ async function explicarBloqueio(c) {
   const interrompidos = c.interrompidos || [];
   const html = `<div class="dlg-bloqueio"><div class="bl-titulo">⛔ ${esc(MOTIVO_BLOQUEIO[b.motivo] || 'pendência')}${b.quem ? ` · de ${esc(b.quem)}` : ''}</div>
       <div class="bl-texto">${md(b.texto || '')}</div>
+      ${b.destrava ? `<div class="bl-destrava">🔓 Destrava quando: ${esc(b.destrava)}</div>` : ''}
+      ${htmlCobrar(b)}
       <div class="bl-meta">${b.por === 'lider' ? 'A líder bloqueou' : 'Você bloqueou'} em ${esc(new Date(b.desde).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }))} (${esc(ha(b.desde))}).</div></div>
     ${b.pergunta ? `<h4>A pergunta que estava aberta</h4><p>${esc(b.pergunta)}</p>` : ''}
     ${interrompidos.length ? `<h4>Agentes que foram interrompidos</h4><ul>${interrompidos.map((a) => `<li>${esc(a.skill)}${a.descricao ? ` · ${esc(a.descricao)}` : ''}</li>`).join('')}</ul>` : ''}

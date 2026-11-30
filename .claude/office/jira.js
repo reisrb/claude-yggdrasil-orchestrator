@@ -9,6 +9,8 @@
 //   titulo    título da aba (padrão "Meus Cards")
 //   intervaloSeg  de quanto em quanto tempo o servidor relê o Jira sozinho (padrão 120, mínimo 30)
 //   camposMr  campos a mais onde procurar link de MR/PR, além dos comentários (ex.: ["customfield_12345"])
+//   camposExtras  campos a mais que vão, simplificados, em issue.extra: opção → valor, pessoa → nome, link → { tipo, chave,
+//             status }, texto rico → texto. Uma instância usa para regras do time (ex.: etapa e alertas por épico)
 //   fases     etapas da barra de cada épico, na ordem: { nome, status: [trechos do status], prefixos: [o "[...]" do
 //             resumo], categoria: new|indeterminate, grupo: validacao|publicacao, padrao: true }
 // Sempre atualizado: o servidor relê em segundo plano a cada intervaloSeg; a aba aberta pega a leitura nova sozinha;
@@ -51,6 +53,7 @@ function opcoes(cfg, env) {
   return {
     intervaloMs: (Number.isFinite(seg) && seg > 0 ? Math.max(30, seg) : 120) * 1000,
     camposMr: lista(c.camposMr).filter((k) => /^[\w.-]+$/.test(k)),
+    camposExtras: lista(c.camposExtras).filter((k) => /^[\w.-]+$/.test(k)),
     titulo: String(c.titulo || 'Meus Cards'),
     site: /^https:\/\/[\w.-]+$/.test(site) ? site : '',
     jql: String(c.jql || 'assignee = currentUser() ORDER BY updated DESC'),
@@ -68,7 +71,7 @@ async function buscar(o) {
   const issues = [];
   let token = null, paginas = 0;
   do {
-    const corpo = { jql: o.jql, fields: [...CAMPOS, ...o.camposMr], maxResults: 100 };
+    const corpo = { jql: o.jql, fields: o.campos || [...CAMPOS, ...o.camposMr, ...(o.camposExtras || [])], maxResults: 100 };
     if (token) corpo.nextPageToken = token;
     let r;
     try {
@@ -111,12 +114,34 @@ function mrsDe(valores) {
   return [...vistos.values()];
 }
 
+/** Texto puro de um documento ADF (campos de texto rico do Jira Cloud), cortado. */
+function textoAdf(no, max = 800) {
+  const partes = [];
+  const andar = (x) => { if (!x || partes.join('').length > max) return; if (typeof x.text === 'string') partes.push(x.text); (x.content || []).forEach(andar); if (['paragraph', 'listItem', 'heading'].includes(x.type)) partes.push(' '); };
+  andar(no);
+  return partes.join('').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+/** Valor de campo extra, simplificado: opção → valor, pessoa → nome, link → { tipo, chave, status }, texto rico → texto. */
+function simples(v) {
+  if (v == null) return null;
+  if (Array.isArray(v)) {
+    return v.map((x) => (x && x.type && (x.inwardIssue || x.outwardIssue)
+      ? { tipo: x.type.name || '', chave: (x.inwardIssue || x.outwardIssue).key, status: (((x.inwardIssue || x.outwardIssue).fields || {}).status || {}).name || '' }
+      : simples(x)));
+  }
+  if (typeof v === 'object') {
+    if (v.type === 'doc') return textoAdf(v);
+    return v.value ?? v.displayName ?? v.name ?? v.key ?? null;
+  }
+  return typeof v === 'string' ? v.slice(0, 800) : v;
+}
+
 /** Só o que a tela usa: chave, resumo, tipo, status (e a categoria dele), atualização, o épico pai e os links de MR. */
-function enxugar(n, camposMr = []) {
+function enxugar(n, camposMr = [], camposExtras = []) {
   const f = n.fields || {};
   const st = f.status || {};
   const p = f.parent;
-  return {
+  const base = {
     key: n.key,
     resumo: f.summary || '',
     tipo: (f.issuetype && f.issuetype.name) || '',
@@ -126,6 +151,8 @@ function enxugar(n, camposMr = []) {
     pai: p && p.key ? { key: p.key, resumo: (p.fields && p.fields.summary) || '' } : null,
     mrs: mrsDe([f.comment, ...camposMr.map((k) => f[k])]),
   };
+  if (camposExtras.length) base.extra = Object.fromEntries(camposExtras.map((k) => [k, simples(f[k])]));
+  return base;
 }
 
 /** Exemplo do --simular: serviços e cards inventados, sem nada do Jira de verdade. */
@@ -173,7 +200,7 @@ function criarMeusCards({ config, simular = false, env = process.env }) {
   function reler(o) {
     if (!emCurso) {
       emCurso = buscar(o)
-        .then((r) => { ultima = { issues: r.issues.map((n) => enxugar(n, o.camposMr)), lidoEm: Date.now(), mais: r.mais }; erroUltimo = null; })
+        .then((r) => { ultima = { issues: r.issues.map((n) => enxugar(n, o.camposMr, o.camposExtras)), lidoEm: Date.now(), mais: r.mais }; erroUltimo = null; })
         .catch((err) => {
           if (['auth', 'jql'].includes(err.codigoJira)) ultima = null; // credencial ou consulta errada: não mostra leitura velha
           erroUltimo = { codigo: err.codigoJira || 'erro', mensagem: err.message }; erroEm = Date.now();
@@ -210,7 +237,10 @@ function criarMeusCards({ config, simular = false, env = process.env }) {
     tique();
   }
 
-  return { ler, iniciar };
+  /** Opções da leitura atual (site, e-mail, token), para uma consulta a mais com buscar() (ex.: tickets ligados). */
+  const opcoesAtuais = () => opcoes(config(), env);
+
+  return { ler, iniciar, opcoesAtuais };
 }
 
-module.exports = { criarMeusCards, FASES_PADRAO };
+module.exports = { criarMeusCards, FASES_PADRAO, buscar, opcoes, enxugar };

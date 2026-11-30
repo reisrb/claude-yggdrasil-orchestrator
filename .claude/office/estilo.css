@@ -914,3 +914,12 @@ body.conv-cheia #conv-cheia { border-color: var(--azul); }
 .mc-t .mc-mr { margin-left: 6px; display: inline-block; }
 @media (max-width: 460px) { .mc-clista li { grid-template-columns: 1fr auto; } .mc-t { grid-column: 1 / -1; grid-row: 2; } }
 .mc-subida { margin-top: 14px; border-top: 1px solid var(--borda); padding-top: 4px; font-size: 13px; overflow-x: auto; }
+
+/* --- Meus Cards: faixa de acessos (acessos.js) e bloqueio com "o que destrava" --- */
+.mc-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; border-radius: 999px; padding: 1px 8px; border: 1px solid var(--borda); background: var(--painel-2); color: var(--suave); white-space: nowrap; }
+.mc-tag.t-ok { color: var(--verde); border-color: rgba(46, 204, 113, .4); }
+.mc-tag.t-critico { color: var(--vermelho); border-color: rgba(255, 107, 107, .5); background: #2a1418; }
+.mc-acessos { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 12px; }
+.mc-acessos .mc-rot { margin: 0 4px 0 0; }
+.bl-destrava { margin-top: 6px; color: #c9f2d7; font-size: 12.5px; }
+.bl-cobrar { margin-top: 6px; color: var(--amarelo); font-size: 12.5px; font-weight: 600; }

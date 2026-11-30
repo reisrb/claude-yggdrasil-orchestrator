@@ -28,6 +28,10 @@
   "orcamento": {
     "maxUsdPorTurno": 2
   },
+  "acessos": {
+    "git": { "rotulo": "Git", "conferir": "git --version", "resolver": "instale o git" },
+    "jira-token": { "rotulo": "Token do Jira (Meus Cards)", "conferir": "test -n \"$JIRA_API_TOKEN\"", "resolver": "defina JIRA_API_TOKEN no ambiente e reinicie o Office" }
+  },
   "gatilho": {
     "habilitado": true,
     "permissionMode": "auto",

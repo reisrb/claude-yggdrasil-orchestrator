@@ -45,6 +45,7 @@ function iniciarClaude(argv, opcoes) {
 }
 const { Transcricao, detalhesFerramenta } = require('./transcritos.js');
 const { criarMeusCards } = require('./jira.js');
+const acessos = require('./acessos.js'); // prontidão de acessos por etapa (orquestrador.json → acessos), zero token
 
 const args = process.argv.slice(2);
 const arg = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : undefined; };
@@ -974,6 +975,7 @@ function promptDesbloqueio(c, nota) {
     `[orq] contexto=${c.id} origem=office — o contexto foi desbloqueado: o ENG diz que a pendência foi resolvida.`,
     `Estava bloqueado por (${ROTULO_BLOQUEIO[e.motivo] || 'pendência'}): ${e.texto || '(sem descrição)'}${e.quem ? ` · depende de: ${e.quem}` : ''}${quando ? ` · desde ${quando}` : ''}${e.por === 'lider' ? ' · bloqueado por você (líder)' : ' · bloqueado pelo ENG'}.`,
     ...(e.pergunta ? [`A pergunta que estava aberta: "${E.cortar(e.pergunta, 400)}"`] : []),
+    ...(e.destrava ? [`O que destrava (anotado no bloqueio): ${e.destrava}. Confira isso primeiro.`] : []),
     nota ? `Mensagem do ENG:\n<<<MENSAGEM\n${nota}\nMENSAGEM>>>` : 'Ele só retomou, sem mensagem.',
     'Confira que a pendência está mesmo resolvida (o acesso funciona, o arquivo existe, a decisão está registrada; nunca leia valor de segredo) e siga de onde parou.',
     `Se ainda faltar algo, bloqueie de novo com node .claude/office/estado.js bloquear --contexto ${c.id} --motivo decisao|acesso|credencial|area|outro --texto "<o que falta>" --quem "<área ou pessoa>" e encerre o turno.`,
@@ -1721,6 +1723,8 @@ const acoes = {
     const motivo = ['decisao', 'acesso', 'credencial', 'area', 'outro'].includes(corpo.motivo) ? corpo.motivo : 'outro';
     const t = E.cortar(texto(corpo.texto, 'texto'), 600).replace(/[.\s]+$/, '');
     const quem = typeof corpo.quem === 'string' && corpo.quem.trim() ? E.cortar(corpo.quem.trim(), 120) : null;
+    // o que destrava (o que precisa acontecer para seguir); vazio limpa o que havia
+    const destrava = typeof corpo.destrava === 'string' ? E.cortar(corpo.destrava.trim(), 300) : undefined;
     const turno = processos.get(c.id);
     const interrompidos = turno ? agentesRodando(c.id) : null;
     absorverEntregues(c.id);
@@ -1736,7 +1740,7 @@ const acoes = {
     reativados.delete(c.id);
     if (SIMULAR) sim.parar(c.id);
     const jaEstava = c.status === 'BLOQUEADO';
-    loja.registrar({ tipo: 'contexto.bloqueio', contexto: c.id, motivo, texto: t, ...(quem ? { quem } : {}), por: 'voce', ...(interrompidos ? { interrompidos } : {}) });
+    loja.registrar({ tipo: 'contexto.bloqueio', contexto: c.id, motivo, texto: t, ...(quem ? { quem } : {}), ...(destrava !== undefined ? { destrava } : {}), por: 'voce', ...(interrompidos ? { interrompidos } : {}) });
     loja.anotarConversa(c.id, { quem: 'sistema', bloqueio: true, texto: jaEstava ? `⛔ Pendência atualizada (${ROTULO_BLOQUEIO[motivo]}${quem ? `, de ${quem}` : ''}): ${t}`
       : `⛔ Bloqueado (${ROTULO_BLOQUEIO[motivo]}${quem ? `, de ${quem}` : ''}): ${t}. O contexto foi para a sala de bloqueados${turno ? ' e o turno em andamento foi encerrado' : ''}. Quando resolver, escreva aqui: a líder confere e retoma de onde parou.` });
     anotarAtividade(c.id, 'lider', null);
@@ -2028,6 +2032,10 @@ async function atender(req, res) {
         return enviar(res, 200, { epico: k, texto });
       }
       if (rota === '/meus-cards') return enviar(res, 200, await meusCards.ler(url.searchParams.get('forcar') === '1'));
+      if (rota === '/acessos') {
+        if (SIMULAR) return enviar(res, 200, { simulado: true, lidoEm: Date.now(), itens: {}, rotulos: {} });
+        return enviar(res, 200, await acessos.ler({ forcar: url.searchParams.get('forcar') === '1' }));
+      }
       const term = rota.match(/^\/contextos\/([^/]+)\/terminal$/);
       if (term) {
         const c = contexto(decodeURIComponent(term[1]));

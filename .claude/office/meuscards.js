@@ -45,6 +45,7 @@ export function criarMeusCards(raiz) {
     </div>
     <div class="mc-corpo">
       <div class="mc-aviso" hidden></div>
+      <div class="mc-acessos" hidden></div>
       <div class="mc-chips" role="group" aria-label="Filtrar épicos"></div>
       <div class="mc-grade"><div class="mc-vazio">Os épicos com cards atribuídos a você aparecem aqui, um cartão por serviço.</div></div>
       <details class="mc-hist" hidden><summary>Atualizados recentemente</summary><ul class="mc-hlista"></ul></details>
@@ -61,6 +62,7 @@ export function criarMeusCards(raiz) {
   const $ = (s) => raiz.querySelector(s);
 
   let dados = null; // última resposta do servidor
+  let acessosDados = null; // prontidão de acessos (acessos.js no servidor; orquestrador.json → acessos)
   let epics = {}, cards = [], fases = [];
   let filtro = guardado.ler('orq.cards.filtro', 'todos');
   if (!FILTROS.some((f) => f[0] === filtro)) filtro = 'todos';
@@ -209,8 +211,39 @@ export function criarMeusCards(raiz) {
 
   function aviso(txt, ruim) { const a = $('.mc-aviso'); a.hidden = !txt; a.textContent = txt || ''; a.className = `mc-aviso${ruim ? ' ruim' : ''}`; }
 
+  /** Faixa de acessos (orquestrador.json → acessos): o que está ok e o que falta, com o que fazer. */
+  function desenharAcessos() {
+    const box = $('.mc-acessos');
+    const itens = (acessosDados && acessosDados.itens) || {};
+    if (!acessosDados || acessosDados.simulado || !Object.keys(itens).length) { box.hidden = true; return; }
+    box.hidden = false; box.replaceChildren();
+    const rot = acessosDados.rotulos || {};
+    box.append(el('span', 'mc-rot', 'Acessos'));
+    for (const [id, x] of Object.entries(itens)) {
+      const r = rot[id] || { rotulo: id, resolver: '' };
+      const t = el('span', `mc-tag ${x.ok ? 't-ok' : 't-critico'}`, `${x.ok ? '✔' : '✘'} ${r.rotulo}`);
+      t.title = `${x.msg}${x.ok ? '' : `\nComo resolver: ${r.resolver}`}`;
+      box.append(t);
+    }
+    const bt = el('button', 'btn mini', acessosDados.conferindo ? 'Conferindo…' : 'Conferir agora'); bt.type = 'button';
+    bt.disabled = !!acessosDados.conferindo;
+    bt.onclick = () => carregarAcessos(true);
+    box.append(bt, el('small', 'mc-fase', acessosDados.lidoEm ? `conferido há ${age(acessosDados.lidoEm)}` : ''));
+  }
+
+  async function carregarAcessos(forcar) {
+    try {
+      const r = await fetch(`/acessos${forcar ? '?forcar=1' : ''}`, { cache: 'no-store' });
+      if (!r.ok) return;
+      acessosDados = await r.json();
+      if (forcar) acessosDados.conferindo = true;
+      desenharAcessos();
+      if (acessosDados.conferindo && visivel) setTimeout(() => carregarAcessos(false), 5000);
+    } catch { /* sem a rota: servidor antigo */ }
+  }
+
   function desenhar() {
-    desenharMeta(); desenharChips(); desenharGrade(); desenharRecentes();
+    desenharMeta(); desenharAcessos(); desenharChips(); desenharGrade(); desenharRecentes();
     if (cur && epics[cur]) preencher(); else if (cur) fechar();
   }
 
@@ -287,7 +320,7 @@ export function criarMeusCards(raiz) {
   function olhar() {
     clearTimeout(relogio);
     if (!visivel) return;
-    relogio = setTimeout(async () => { if (!document.hidden) await carregar(false); olhar(); }, OLHAR_MS);
+    relogio = setTimeout(async () => { if (!document.hidden) { await carregar(false); carregarAcessos(false); } olhar(); }, OLHAR_MS);
   }
 
   $('.mc-atualizar').onclick = () => carregar(true);
@@ -298,7 +331,7 @@ export function criarMeusCards(raiz) {
   document.addEventListener('visibilitychange', () => { if (visivel && !document.hidden) carregar(false); });
 
   return {
-    mostrar(epico) { visivel = true; if (epico) pedido = epico; carregar(false); olhar(); },
+    mostrar(epico) { visivel = true; if (epico) pedido = epico; carregar(false); carregarAcessos(false); olhar(); },
     esconder() { visivel = false; clearTimeout(relogio); fechar(); },
   };
 }
