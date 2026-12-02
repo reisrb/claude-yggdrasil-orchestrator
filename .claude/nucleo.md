@@ -99,9 +99,16 @@ node .claude/office/estado.js pergunta --contexto <id> --tipo checkpoint|duvida|
 - Quando uma etapa fecha (`passo DONE`), o turno seguinte da missão abre uma **sessão nova** do Claude, com um texto de passagem: `estado.js status`, a pasta do ciclo em `specs/`, o diário do repo, as etapas fechadas com o resumo e as últimas 8 decisões. Chats não trocam.
 - **Só sobrevive o que está em arquivo.** Antes de marcar a etapa DONE, grave o que importa para a próxima: decisões dadas só na conversa, combinados, o "onde parei" e o que a skill deixou pendente (no diário `aprendizado/repos/<repo>.md` ou no resumo do `estado.js passo`). Na sessão nova, se faltar algo, pergunte ao usuário em vez de supor.
 - O Office confere sozinho cada troca, sem gastar token, e anota o veredito na conversa. Com ATENÇÃO ou PROBLEMA, use `/sessao-por-etapa` para conferir a fundo.
+- **Troca por tamanho** (`sessao.novaPorTamanho`, em tokens): a troca pode vir a qualquer virada de turno, no meio da etapa. Mantenha o "onde parei" da etapa em arquivo ao longo dela (estado da skill, relatório do worker, diário), e não só ao fechar. Na sessão nova por tamanho, retome do ponto em que parou: não recomece a etapa nem relance o que já rodou sem conferir a saída nos arquivos.
 
 ## Notas de subida para produção
 Quando um ciclo altera algo que precisa ser replicado em produção (chave de secret, variável, parâmetro, configuração de deploy, script de banco), registre na hora em `time/subida-prod/<CHAVE-DO-EPICO>.md`, com o detalhe para homologação **e** produção: chave, origem do valor (nunca o valor), o que difere entre os ambientes, como conferir e onde validar. O arquivo aparece na aba Meus Cards, na folha do épico, em "Para subir em prod". Na hora da subida (GMUD ou equivalente), lembre o usuário e confira a nota antes.
+- **Checklist para subir:** a nota termina com `### Checklist para subir`, em seções `#### <nome>` (uma por assunto: credencial, deploy, validação…) com o que conferir em itens `- <o quê>`. O usuário marca a seção inteira no Meus Cards; as marcações ficam em `time/subida-prod/<CHAVE>.checklist.json`, que você não edita nem marca no lugar dele. O que o ciclo já fez nasce `#### [x] <nome>`. Não renomeie uma seção existente (zera a marcação); item novo entra na seção certa. Antes da subida, leia o checklist (`require('./.claude/office/subida.js').ler('.', '<CHAVE>').checklist`) e avise das seções desmarcadas.
+
+## VM como executor (quando `orquestrador.json → vm` está ligado)
+- O Maven pesado dos turnos vai sozinho para a VM pela fachada do `mvn`; se ela cair, roda aqui. Não chame `scripts/vm.sh mvn` à mão nem desligue a fachada para "garantir".
+- A conexão é sob demanda: o `vm.sh` conecta e vigia enquanto roda; sem uso, ela fecha. Não abra conexão para mantê-la viva.
+- **Coisa longa na VM vai por `scripts/vm.sh subir <nome> -- <cmd>`** (não morre com a queda do SSH) e você acompanha com `vm.sh log <nome>` num `Monitor`. Um `exec` que perde a conexão no meio para: confira e rode de novo.
 
 ## Aprendizado
 - `aprendizado/repos/<repo>.md` é o diário do ciclo: o que foi feito, atritos, decisões, tempo e custo. Cada ciclo **acrescenta** uma entrada.

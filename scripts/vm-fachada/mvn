@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# mvn de fachada do orquestrador (scripts/vm.sh): o Maven pesado (compile, test, package, verify, install) roda na VM
+# quando ela está no ar; o resto, e qualquer falha lá, roda aqui com o mvn de verdade.
+exec "$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)/vm.sh" mvn "$@"

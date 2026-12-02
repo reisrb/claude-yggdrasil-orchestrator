@@ -159,18 +159,18 @@ function enxugar(n, camposMr = [], camposExtras = []) {
 function exemplo() {
   const agora = Date.now(), min = 60000;
   const ep = (key, resumo) => ({ key, resumo });
-  const E1 = ep('PROJ-100', 'servico-pagamentos'), E2 = ep('PROJ-200', 'api-cadastro'), E3 = ep('PROJ-300', 'worker-notificacoes'), E4 = ep('PROJ-400', 'portal-relatorios'), E5 = ep('PROJ-500', 'job-conciliacao');
+  const E1 = ep('PROJ-100', 'pagamentos-api'), E2 = ep('PROJ-200', 'cadastro-legado'), E3 = ep('PROJ-300', 'notificacoes'), E4 = ep('PROJ-400', 'relatorios-batch'), E5 = ep('PROJ-500', 'job-conciliacao');
   const mr = (repo, n) => [{ url: `https://gitlab.exemplo.com/time/${repo}/-/merge_requests/${n}`, repo, rotulo: `!${n}` }];
   const c = (key, resumo, status, cat, idadeMin, pai, mrs = []) => ({ key, resumo, tipo: 'Tarefa', status, cat, upd: agora - idadeMin * min, pai, mrs });
   return [
     { key: E1.key, resumo: E1.resumo, tipo: 'Epic', status: 'Em Andamento', cat: 'indeterminate', upd: agora - 40 * min, pai: null, mrs: [] },
     c('PROJ-101', '[Banco] Conexão pelo cofre de segredos', 'Concluído', 'done', 2900, E1),
-    c('PROJ-102', '[Fila] Consumidor no broker novo', 'Em Revisão', 'indeterminate', 35, E1, mr('servico-pagamentos', 14)),
+    c('PROJ-102', '[Fila] Consumidor no broker novo', 'Em Revisão', 'indeterminate', 35, E1, mr('pagamentos-api', 14)),
     c('PROJ-103', '[Monitoramento] Painel e alertas', 'Concluído', 'done', 300, E1),
     c('PROJ-201', '[Cache] Sessão no cache gerenciado', 'Em Andamento', 'indeterminate', 12, E2),
     c('PROJ-202', '[Config] Variáveis por ambiente', 'Concluído', 'done', 1500, E2),
-    c('PROJ-203', '[Testes] Contrato da API', 'Em Andamento', 'indeterminate', 140, E2, mr('api-cadastro', 7)),
-    c('PROJ-301', '[Deploy] Janela de publicação', 'Aguardando Deploy', 'indeterminate', 95, E3, mr('worker-notificacoes', 31)),
+    c('PROJ-203', '[Testes] Contrato da API', 'Em Andamento', 'indeterminate', 140, E2, mr('cadastro-legado', 7)),
+    c('PROJ-301', '[Deploy] Janela de publicação', 'Aguardando Deploy', 'indeterminate', 95, E3, mr('notificacoes', 31)),
     c('PROJ-302', '[Fila] Reprocessamento de mensagens', 'Concluído', 'done', 2000, E3),
     c('PROJ-401', '[Arquivos] Relatórios no armazenamento de objetos', 'Concluído', 'done', 8000, E4),
     c('PROJ-402', '[Banco] Índices das consultas pesadas', 'Concluído', 'done', 7000, E4),

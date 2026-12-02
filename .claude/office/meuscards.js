@@ -4,7 +4,7 @@
 // com a aba aberta, a tela pega a leitura nova a cada 30 s, sem clicar. O Atualizar força uma leitura na hora.
 // Link direto para a folha de um épico: #/cards?epico=PROJ-123
 
-import { md } from './markdown.js';
+import { md, inline } from './markdown.js';
 
 const STL = { andamento: 'em andamento', validacao: 'em validação', publicacao: 'publicação', backlog: 'não iniciado', concluido: 'concluído' };
 const FILTROS = [['todos', 'Todos'], ['andamento', 'Em andamento'], ['validacao', 'Em validação'], ['publicacao', 'Publicação'], ['backlog', 'Não iniciados'], ['concluido', 'Concluídos']];
@@ -34,7 +34,11 @@ function linkMr(m) {
   return a;
 }
 
-export function criarMeusCards(raiz) {
+/**
+ * opts.missoes(): contextos do Office (state.contextos); opts.abrirConversa(id): leva à conversa da missão.
+ * A missão do épico é achada pelo card (repo = chave do épico ou de um card dele) ou pelo nome do serviço.
+ */
+export function criarMeusCards(raiz, opts = {}) {
   raiz.innerHTML = `
     <div class="mc-barra">
       <div class="mc-cab"><h2 class="mc-titulo">Meus Cards</h2><small class="mc-meta">Lendo seus cards no Jira…</small></div>
@@ -60,6 +64,26 @@ export function criarMeusCards(raiz) {
       </div>
     </div>`;
   const $ = (s) => raiz.querySelector(s);
+  let assMissoes = ''; // quais épicos têm missão (o painel avisa quando muda)
+
+  /** Missão (contexto não-chat) ligada ao épico; com mais de uma, a ativa mais recente. */
+  function missaoDo(id) {
+    const e = epics[id];
+    if (!e || id === 'sem-epico' || typeof opts.missoes !== 'function') return null;
+    const chaves = new Set([id, ...e.cards.map((c) => c.key)]);
+    const nome = norm(e.nome);
+    const lst = (opts.missoes() || []).filter((c) => c.fluxoId !== 'chat'
+      && (chaves.has(String(c.repo || '').toUpperCase()) || (nome && (norm(c.titulo) === nome || norm(c.repo) === nome))));
+    lst.sort((a, b) => ((a.status === 'CONCLUIDO') - (b.status === 'CONCLUIDO')) || String(b.atualizadoEm).localeCompare(String(a.atualizadoEm)));
+    return lst[0] || null;
+  }
+  function botaoConversa(m, cls) {
+    const b = el('button', cls, '💬 Abrir conversa'); b.type = 'button';
+    b.title = `Abre a conversa da missão ${m.titulo || m.repo} (${String(m.status || '').toLowerCase().replace('_', ' ')})`;
+    b.addEventListener('click', (ev) => { ev.stopPropagation(); fechar(); opts.abrirConversa(m.id); });
+    b.addEventListener('keydown', (ev) => ev.stopPropagation());
+    return b;
+  }
 
   let dados = null; // última resposta do servidor
   let acessosDados = null; // prontidão de acessos (acessos.js no servidor; orquestrador.json → acessos)
@@ -174,6 +198,14 @@ export function criarMeusCards(raiz) {
       if (ab.length) b.append(el('div', 'mc-det', `Abertos: ${ab.map((c) => `${c.prefixo || c.key} (${c.status})`).join(', ')}`));
       const mrs = mrsDoEpico(e);
       if (mrs.length) { const box = el('div', 'mc-mrs'); for (const m of mrs) box.append(linkMr(m)); b.append(box); }
+      const sp = ((dados && dados.subidas) || {})[id];
+      if (sp && sp.total) { // checklist "para subir em prod": progresso por seção
+        const t = el('span', `mc-tag ${sp.feitos === sp.total ? 't-ok' : 't-atencao'}`, `☑ Subida prod ${sp.feitos}/${sp.total}`);
+        t.title = 'Checklist "Para subir em prod": clique no cartão para conferir';
+        const l = el('div', 'mc-mrs'); l.append(t); b.append(l);
+      }
+      const ms = missaoDo(id);
+      if (ms) { const box = el('div', 'mc-mrs'); box.append(botaoConversa(ms, 'mc-mr mc-conv')); b.append(box); }
       b.onclick = () => abrir(id);
       b.onkeydown = (ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target === b) { ev.preventDefault(); abrir(id); } };
       g.append(b);
@@ -256,6 +288,9 @@ export function criarMeusCards(raiz) {
     if (cur === 'sem-epico') h.textContent = 'Sem épico';
     else { h.append(link(cur)); h.append(document.createTextNode(` · ${e.nome || ''}`)); }
     $('.mc-folha-sub').textContent = `${nomeFase(fi)} · ${STL[st]} · atualizado ${hora(e.upd)}`;
+    const pe = $('.mc-folha-pe'); pe.querySelectorAll('.mc-conv').forEach((x) => x.remove());
+    const ms = missaoDo(cur);
+    if (ms) pe.prepend(botaoConversa(ms, 'btn mc-conv'));
     const corpo = $('.mc-folha-corpo'); corpo.replaceChildren();
     for (const [rot, teste] of [['Abertos', (c) => c.cat !== 'done'], ['Concluídos', (c) => c.cat === 'done']]) {
       const lst = e.cards.filter(teste).sort((a, b) => faseCard(a) - faseCard(b) || b.upd - a.upd);
@@ -275,20 +310,87 @@ export function criarMeusCards(raiz) {
     if (!e.cards.length) corpo.append(el('div', 'mc-vazio', 'Só o épico está atribuído a você; nenhum card filho.'));
     if (okKey(cur)) carregarSubida(cur, corpo);
   }
-  /** Notas "para subir em prod" do épico (time/subida-prod/<épico>.md): o que replicar em hml e prod, valores (só origem) e onde validar. */
+  /** Notas "para subir em prod" do épico (time/subida-prod/<épico>.md): o que replicar em hml e prod, valores (só origem) e onde validar.
+   *  A seção "Checklist" da nota vira caixas marcáveis; a marcação fica salva no servidor (<épico>.checklist.json). */
   async function carregarSubida(id, corpo) {
     try {
       const r = await fetch(`/meus-cards/subida?epico=${encodeURIComponent(id)}`, { cache: 'no-store' });
       if (!r.ok || cur !== id) return;
       const j = await r.json();
-      if (!j.texto || cur !== id) return;
+      if ((!j.texto && !j.checklist) || cur !== id) return;
       const box = el('div', 'mc-subida');
       box.append(el('div', 'mc-rot', 'Para subir em prod'));
-      const corpoMd = el('div', 'mc-subida-md'); corpoMd.innerHTML = md(j.texto);
-      box.append(corpoMd); corpo.append(box);
+      if (!('checklist' in j) && /checklist/i.test(j.texto || '')) // servidor de antes do checklist: os [ ] viriam como texto
+        box.append(el('div', 'mc-aviso-ck', 'O checklist fica clicável depois que o servidor do Office reiniciar (bandeja, "Reiniciar o servidor").'));
+      if (j.checklist) { const ck = el('div', 'mc-ck'); desenharChecklist(ck, id, j.checklist); box.append(ck); }
+      if (j.texto) {
+        const notas = el('details', 'mc-subida-notas');
+        notas.open = guardado.ler('orq.cards.notasSubida', true); // a folha se refaz a cada 30 s: lembra se você fechou as notas
+        notas.ontoggle = () => guardado.gravar('orq.cards.notasSubida', notas.open);
+        notas.append(el('summary', null, 'Notas: chaves, hml × prod, onde validar'));
+        const corpoMd = el('div', 'mc-subida-md'); corpoMd.innerHTML = md(j.texto);
+        notas.append(corpoMd); box.append(notas);
+      }
+      corpo.append(box);
     } catch { /* sem nota */ }
   }
-
+  const ckAbertas = new Set(); // seções conferidas que você abriu com "ver itens" (a folha se refaz a cada 30 s)
+  function desenharChecklist(ck, id, c) {
+    ck.replaceChildren();
+    const pct = c.total ? Math.round((100 * c.feitos) / c.total) : 0;
+    const topo = el('div', 'mc-ck-topo');
+    topo.append(el('span', 'mc-ck-tit', 'Checklist para subir'),
+      el('span', `mc-ck-n${c.feitos === c.total ? ' tudo' : ''}`, `${c.feitos} de ${c.total} seções conferidas${c.salvoEm ? ` · salvo ${hora(Date.parse(c.salvoEm))}` : ''}`));
+    const barra = el('div', 'mc-ck-barra'), cheio = el('span'); cheio.style.width = `${pct}%`; barra.append(cheio);
+    ck.append(topo, barra);
+    // uma caixa por seção ("Credencial prod"): marca a seção inteira; os itens embaixo são o que conferir nela
+    for (const s of c.secoes) {
+      const sec = el('div', `mc-ck-sec${s.feito ? ' feito' : ''}`);
+      const cab = el('div', 'mc-ck-cab');
+      const lb = el('label', 'mc-ck-marca');
+      const cx = el('input'); cx.type = 'checkbox'; cx.checked = s.feito;
+      const nome = el('span', 'mc-ck-nome'); nome.innerHTML = inline(s.nome);
+      lb.append(cx, nome); cab.append(lb);
+      const aberta = !s.feito || ckAbertas.has(s.id); // seção conferida fica recolhida; "ver itens" abre
+      if (s.itens.length) {
+        const ver = el('button', 'mc-ck-ver', s.feito ? (aberta ? 'esconder' : `ver ${s.itens.length} ${s.itens.length > 1 ? 'itens' : 'item'}`) : `${s.itens.length} ${s.itens.length > 1 ? 'itens' : 'item'}`);
+        ver.type = 'button'; ver.disabled = !s.feito;
+        ver.onclick = () => { if (ckAbertas.has(s.id)) ckAbertas.delete(s.id); else ckAbertas.add(s.id); desenharChecklist(ck, id, c); };
+        cab.append(ver);
+      }
+      const chavesJson = s.itens.filter((t) => /^`"[A-Z0-9_]+":/.test(t.trim()));
+      if (/^JSON da secret/i.test(s.nome) && chavesJson.length) { // itens `"CHAVE": "valor"` viram o JSON pronto para colar
+        const cp = el('button', 'mc-ck-ver', '📋 Copiar JSON'); cp.type = 'button';
+        cp.onclick = async () => {
+          const json = `{\n${chavesJson.map((t) => `  ${t.replace(/`/g, '').trim()}`).join(',\n')}\n}`;
+          try { JSON.parse(json); await navigator.clipboard.writeText(json); aviso('JSON da secret copiado.'); }
+          catch { aviso('Não consegui copiar o JSON; confira os itens da seção.', true); }
+        };
+        cab.append(cp);
+      }
+      if (s.feito && s.em) cab.append(el('small', 'mc-ck-em', `conferida ${hora(Date.parse(s.em))}`));
+      sec.append(cab);
+      if (s.itens.length && aberta) {
+        const ul = el('ul', 'mc-ck-itens');
+        for (const t of s.itens) { const li = el('li'); li.innerHTML = inline(t); ul.append(li); }
+        sec.append(ul);
+      }
+      cx.onchange = async () => {
+        cx.disabled = true;
+        try { desenharChecklist(ck, id, (await postar('/subidaChecklist', { epico: id, id: s.id, feito: cx.checked })).checklist); }
+        catch (err) { cx.checked = !cx.checked; cx.disabled = false; aviso(`Checklist não salvo: ${err.message}`, true); }
+      };
+      ck.append(sec);
+    }
+  }
+  async function postar(rota, corpo) {
+    const tok = (document.querySelector('meta[name="orq-token"]') || {}).content || '';
+    const r = await fetch(rota, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Orq-Token': tok }, body: JSON.stringify(corpo) });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 404 && j.erro === 'rota desconhecida') throw new Error('o servidor do Office precisa reiniciar para salvar o checklist (bandeja, "Reiniciar o servidor")');
+    if (!r.ok) throw new Error(j.erro || `HTTP ${r.status}`);
+    return j;
+  }
 
   /* ------------------------------------------------------------------ dados */
   async function carregar(forcar) {
@@ -333,5 +435,12 @@ export function criarMeusCards(raiz) {
   return {
     mostrar(epico) { visivel = true; if (epico) pedido = epico; carregar(false); carregarAcessos(false); olhar(); },
     esconder() { visivel = false; clearTimeout(relogio); fechar(); },
+    /** O painel avisa a cada /state: se mudaram as missões ligadas aos épicos, redesenha (o botão 💬 aparece sem esperar 30 s). */
+    missoesMudaram() {
+      if (!visivel || !dados) return;
+      const ass = Object.keys(epics).map((id) => { const m = missaoDo(id); return m ? `${id}:${m.id}` : ''; }).join('|');
+      if (ass === assMissoes) return;
+      assMissoes = ass; desenharGrade(); if (cur && epics[cur]) preencher();
+    },
   };
 }

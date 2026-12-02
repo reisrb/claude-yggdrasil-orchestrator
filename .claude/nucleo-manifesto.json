@@ -42,6 +42,12 @@
     ".claude/skills/sessao-por-etapa/",
     "specs/_template/",
     "exemplos/repo-exemplo/",
+    ".claude/office/subida.js",
+    ".claude/office/vm.js",
+    ".claude/office/vmtela.js",
+    "scripts/vm.sh",
+    "scripts/vm-conexao.sh",
+    "scripts/vm-fachada/",
     "NUCLEO_VERSAO"
   ],
   "mesclar": [

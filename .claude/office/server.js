@@ -46,6 +46,8 @@ function iniciarClaude(argv, opcoes) {
 const { Transcricao, detalhesFerramenta } = require('./transcritos.js');
 const { criarMeusCards } = require('./jira.js');
 const acessos = require('./acessos.js'); // prontidão de acessos por etapa (orquestrador.json → acessos), zero token
+const subida = require('./subida.js'); // notas "para subir em prod" por épico e o checklist marcável delas
+const { criarVm } = require('./vm.js'); // aba VM: uma VM como executor do Maven pesado (scripts/vm.sh), lida pelo SSH
 
 const args = process.argv.slice(2);
 const arg = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : undefined; };
@@ -159,6 +161,7 @@ if (SIMULAR) {
 
 // Meus Cards: os cards do Jira atribuídos ao usuário, lidos direto pela API REST e relidos em segundo plano (jira.js)
 const meusCards = criarMeusCards({ config: () => config().meusCards, simular: SIMULAR });
+const vmMon = criarVm({ config: () => config(), simular: SIMULAR });
 
 // chat livre: um contexto sem fluxo nem repositório, só a conversa (não aparece no catálogo)
 const FLUXO_CHAT = { id: E.FLUXO_CHAT, nome: 'Chat livre', missao: 'Conversa livre com o orquestrador', descricao: '', passos: [], oculto: true };
@@ -497,7 +500,7 @@ async function lerAtividadeDosHooks() {
 }
 
 /* recarga em background: nada disso roda no caminho de uma requisição */
-const ESTATICOS = ['index.html', 'painel.js', 'chats.js', 'dialogo.js', 'registro.js', 'fluxos.js', 'aprendizado.js', 'biblioteca.js', 'meuscards.js', 'terminal.js', 'markdown.js', 'imagens.js', 'favicon.svg', 'estilo.css', 'escritorio/motor.js', 'escritorio/cena.js', 'escritorio/mapa.js', 'escritorio/sprites.js'];
+const ESTATICOS = ['index.html', 'painel.js', 'chats.js', 'dialogo.js', 'registro.js', 'fluxos.js', 'aprendizado.js', 'biblioteca.js', 'meuscards.js', 'vmtela.js', 'terminal.js', 'markdown.js', 'imagens.js', 'favicon.svg', 'estilo.css', 'escritorio/motor.js', 'escritorio/cena.js', 'escritorio/mapa.js', 'escritorio/sprites.js'];
 async function recarregarEstaticos() {
   for (const rel of ESTATICOS) {
     const abs = path.join(OFFICE, rel);
@@ -803,7 +806,8 @@ function rodarRegistro(c, reg, prompt, modo) {
   }
   const cr = cfgRegistro();
   const flags = flagsTurno(c);
-  const argv = reg.sessao ? [flags[0], '--resume', reg.sessao, ...flags.slice(1)] : [flags[0], '--resume', c.sessionId, '--fork-session', ...flags.slice(1)];
+  // registro geral: sessão nova na primeira vez (não é cópia de nenhuma conversa); depois, --resume dela mesma
+  const argv = reg.sessao ? [flags[0], '--resume', reg.sessao, ...flags.slice(1)] : c.geral ? flags : [flags[0], '--resume', c.sessionId, '--fork-session', ...flags.slice(1)];
   const env = { ...process.env, ORQ_PARALELO: c.id, ORQ_PARALELO_MODO: modo, ORQ_REGISTRO_PERMITIR: JSON.stringify(cr.permitir), ORQ_RAIZ: RAIZ };
   delete env.ORQ_CONTEXTO; delete env.ORQ_FILA; // a cópia não mexe na telemetria nem na fila da líder
   const filho = iniciarClaude(argv, { cwd: RAIZ, env, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -821,7 +825,8 @@ function rodarRegistro(c, reg, prompt, modo) {
   });
   return new Promise((ok) => filho.on('close', (codigo) => {
     reg.filho = null;
-    if (resultado && resultado.total_cost_usd) loja.registrar({ tipo: 'metricas', contexto: c.id, paralelo: true, custoUsd: resultado.total_cost_usd, duracaoMs: Date.now() - inicio });
+    if (resultado && resultado.total_cost_usd && !c.geral) loja.registrar({ tipo: 'metricas', contexto: c.id, paralelo: true, custoUsd: resultado.total_cost_usd, duracaoMs: Date.now() - inicio });
+    if (resultado && resultado.total_cost_usd && c.geral) reg.custoUsd = (reg.custoUsd || 0) + resultado.total_cost_usd; // geral não é contexto: o custo fica nele
     const texto = resultado && !resultado.is_error ? String(resultado.result || '').trim() : '';
     ok({ ok: !!texto, texto, motivo: E.cortar((resultado && (resultado.result || resultado.subtype)) || stderr || `claude saiu com código ${codigo}`, 300) });
   }));
@@ -875,6 +880,157 @@ function recuperarRegistros(c) {
   } catch { /* nenhum rascunho esperando */ }
 }
 
+/* ------------------------------------------------------------- registro geral */
+// 📝 Registrar geral (botão ao lado de "+ Nova missão"): em vez de registrar conversa por conversa, uma sessão NOVA do
+// Claude (não é cópia de nenhuma conversa) lê um dossiê montado aqui, com o que aconteceu em todas as conversas desde o
+// último registro de cada uma, e prepara UM rascunho só. O resto é o caminho do 📝 Registrar: rascunho só lendo, popup
+// para aprovar, ajustar ou descartar, e gravação com registro.permitir. Gravado, o servidor marca registro.feito em cada
+// conversa incluída: o 📝 de cada uma e a fila pessoal passam a contar dali.
+const GERAL = '_geral';
+const DIR_GERAL = path.join(DADOS, 'registro-geral');
+const GERAL_MAX_CTX = 30000; // caracteres de conversa por contexto no dossiê (o resto fica no conversa.jsonl)
+const GERAL_MAX_MSG = { voce: 1500, sistema: 300, agente: 700, paralelo: 500 };
+let geral = null; // { fase: preparando|pronto|gravando, sessao, rascunho, versao, desde, filho, contextos: [ids], dossie }
+const arqGeral = (nome) => path.join(DIR_GERAL, nome);
+function ultimoGeral() { try { return JSON.parse(fs.readFileSync(arqGeral('ultimo.json'), 'utf8')); } catch { return null; } }
+
+/** Conversas com o que registrar: mensagem sua ou do agente depois do último registro dela (sem registro próprio em curso). */
+async function pendentesGeral() {
+  const out = [];
+  for (const c of estadoProjetado().contextos) {
+    if (registros.has(c.id) || c.origem === 'terminal') continue;
+    const desde = c.ultimoRegistro ? Date.parse(c.ultimoRegistro.ts) : 0;
+    // direto do arquivo: o cache da LojaRapida pode ter só as mensagens novas logo depois de um reinício
+    const msgs = loja.disco.lerConversa(c.id).filter((m) => !m.registro && Date.parse(m.ts) > desde);
+    if (!msgs.some((m) => m.quem === 'voce' || m.quem === 'agente')) continue;
+    out.push({ c, desde, msgs });
+  }
+  return out;
+}
+
+/** Dossiê em markdown: por conversa, cabeçalho e mensagens (as suas e as de etapa sempre; as do agente, das mais novas para trás, até o limite). */
+function montarDossie(lista) {
+  const q = (ts) => new Date(ts).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+  const out = [`# Dossiê do registro geral (${q(Date.now())})`, '',
+    `${lista.length} conversa(s) com atividade desde o último registro de cada uma. A conversa inteira de cada uma fica em .claude/office/runs/<id>/conversa.jsonl (só leitura).`, ''];
+  for (const { c, desde, msgs } of lista) {
+    const linha = (m) => `- [${q(m.ts)}] ${m.quem === 'voce' ? 'ENG' : m.quem}: ${E.cortar(String(m.texto || '').replace(/\s+/g, ' ').trim(), GERAL_MAX_MSG[m.quem] || 400)}`;
+    const manter = new Set();
+    let total = 0;
+    // primeiro as suas mensagens e as de etapa (até metade do limite), depois as do agente; sempre das mais novas para trás
+    for (const [agente, teto] of [[false, GERAL_MAX_CTX / 2], [true, GERAL_MAX_CTX]]) {
+      for (let i = msgs.length - 1; i >= 0; i--) {
+        if ((msgs[i].quem === 'agente') !== agente) continue;
+        const t = linha(msgs[i]).length;
+        if (total + t > teto) break;
+        manter.add(i); total += t;
+      }
+    }
+    out.push(`## ${c.titulo || c.repo} · ${ehChat(c) ? 'chat' : `missão ${c.fluxoNome || c.fluxoId}`}`,
+      `- id: ${c.id} · repo/card: ${c.repo} · status: ${c.status}${c.passoAtual ? ` · etapa: ${c.passoAtual}` : ''}`,
+      `- período: ${desde ? `desde o último registro (${q(desde)}: "${c.ultimoRegistro.resumo}")` : `desde o início (${q(c.criadoEm)})`}`,
+      ...(c.sessionId ? [`- sessão: claude --resume ${c.sessionId}`] : []), '');
+    let omitidas = 0;
+    msgs.forEach((m, i) => {
+      if (!manter.has(i)) { omitidas++; return; }
+      if (omitidas) { out.push(`- (… ${omitidas} mensagem(ns) mais antiga(s) fora do dossiê: veja o conversa.jsonl)`); omitidas = 0; }
+      out.push(linha(m));
+    });
+    out.push('');
+  }
+  return out.join('\n');
+}
+
+function promptGeralPreparar(cr, arq, lista) {
+  return [
+    `[orq] registro-preparar contexto=${GERAL} origem=office tipo=geral`,
+    'O ENG clicou em 📝 Registrar (geral), ao lado de "+ Nova missão". Você não é nenhuma das conversas: é uma sessão nova, que junta num registro só o que ele fez em todas elas, em vez de ele registrar conversa por conversa.',
+    `Leia primeiro o dossiê ${arq}: o que aconteceu em cada conversa desde o último registro dela. Para detalhe, abra a conversa inteira em .claude/office/runs/<id>/conversa.jsonl (só leitura).`,
+    `Conversas incluídas (${lista.length}): ${lista.map((x) => `${x.c.titulo || x.c.repo} (${x.c.id})`).join('; ')}.`,
+    'Tarefa: montar o RASCUNHO de um registro único. Nesta fase você não grava nada: só lê e consulta (a guarda bloqueia o resto). O ENG lê o rascunho num popup do Office e aprova; só depois você grava, nesta mesma sessão.',
+    `Onde e como registrar: ${cr.instrucoes}`,
+    `Destinos: ${cr.onde.join('; ')}.`,
+    'Registro único não é misturar tudo: cada frente continua na tarefa dela (uma por card ou repositório, como manda a organização do destino) e a daily de hoje recebe um bloco por projeto. Junte o que é da mesma frente vindo de conversas diferentes. Chat sem frente clara vai para a tarefa que o assunto indicar, ou fica de fora com o motivo.',
+    'Conteúdo: o que foi feito no período, as decisões com o porquê, o que mudou e onde, e os números (cards, MRs, testes, custo). Linguagem simples, sem caveman, sem credencial nem dado sensível. Acrescente, nunca apague o que já está lá.',
+    'Antes, consulte o destino (as tarefas e a daily que já existem) para não repetir o que já foi registrado e para mostrar exatamente o que muda.',
+    'A sua resposta final é SÓ o rascunho, em markdown, sem preâmbulo e sem pergunta:',
+    '- primeira linha: o registro numa frase (vira o resumo);',
+    '- uma seção `### <destino>` por lugar que muda (cada tarefa da frente, a daily, a autoavaliação se houver): onde (link ou página), o que acontece (acrescenta, cria, move) e o texto exato que vai ser gravado;',
+    '- no fim, `### Fica de fora`, com o que você decidiu não registrar e por quê (só se houver).',
+  ].join('\n');
+}
+function promptGeralGravar(cr) {
+  return [
+    `[orq] registro-gravar contexto=${GERAL}`,
+    'O ENG aprovou no Office o seu último rascunho. Grave agora exatamente o que está nele, nos destinos e do jeito combinados acima. Nada além do rascunho.',
+    `Nesta fase a guarda libera, além de leitura: ${cr.permitir.join(', ')}.`,
+    'Não rode estado.js registro: quando você terminar, o Office marca sozinho cada conversa incluída como registrada.',
+    'Resposta final: o que gravou e onde, com os links, em poucas linhas. Se algo falhar (conector sem autorização, página que não existe), comece com "Não gravei:" e diga o que faltou.',
+  ].join('\n');
+}
+
+/** O rascunho pronto sobrevive a um reinício do servidor (registro-geral/registro.json); as outras fases, não. */
+function salvarGeral() {
+  try {
+    if (!geral || geral.fase !== 'pronto') { fs.rmSync(arqGeral('registro.json'), { force: true }); return; }
+    fs.mkdirSync(DIR_GERAL, { recursive: true });
+    const { fase, sessao, rascunho, versao, desde, contextos, dossie } = geral;
+    E.gravarAtomico(arqGeral('registro.json'), JSON.stringify({ fase, sessao, rascunho, versao, desde, contextos, dossie }));
+  } catch { /* sem o arquivo, o rascunho só vive na memória */ }
+}
+function encerrarGeral() {
+  const g = geral;
+  geral = null;
+  if (g) { try { encerrarProcesso(g.filho); } catch { /* já saiu */ } apagarCopia(g.sessao); }
+  salvarGeral();
+}
+function recuperarGeral() {
+  try {
+    const r = JSON.parse(fs.readFileSync(arqGeral('registro.json'), 'utf8'));
+    if (r && r.fase === 'pronto' && r.rascunho) geral = { ...r, filho: null, erro: null };
+  } catch { /* nenhum rascunho esperando */ }
+}
+async function prepararGeral(g, prompt) {
+  g.fase = 'preparando'; g.erro = null;
+  salvarGeral();
+  const r = await rodarRegistro({ id: GERAL, geral: true }, g, prompt, 'registro');
+  if (geral !== g) return; // descartado enquanto preparava
+  if (!r.ok) {
+    if (g.versao) { g.fase = 'pronto'; g.erro = `O ajuste não ficou pronto: ${r.motivo}`; salvarGeral(); } // fica o rascunho anterior
+    else { encerrarGeral(); ultimoErroGeral = { ts: new Date().toISOString(), texto: `O rascunho do registro geral não ficou pronto: ${r.motivo}` }; }
+    return;
+  }
+  g.rascunho = E.cortar(r.texto, 30000);
+  g.versao += 1;
+  g.fase = 'pronto';
+  salvarGeral();
+}
+let ultimoErroGeral = null; // falha sem rascunho para mostrar: o painel avisa uma vez
+async function gravarGeral(g) {
+  g.fase = 'gravando'; g.erro = null;
+  salvarGeral();
+  const r = await rodarRegistro({ id: GERAL, geral: true }, g, promptGeralGravar(cfgRegistro()), 'registro-gravar');
+  if (geral !== g) return;
+  if (!r.ok || /^\W*não gravei/i.test(r.texto)) { g.fase = 'pronto'; g.erro = r.ok ? r.texto : `O registro não foi gravado: ${r.motivo}`; salvarGeral(); return; }
+  const resumo = E.cortar(String(g.rascunho || '').split('\n').find((l) => l.trim()) || 'registro geral', 200).replace(/^#+\s*/, '');
+  for (const id of g.contextos) {
+    if (!contexto(id)) continue;
+    loja.registrar({ tipo: 'registro.feito', contexto: id, resumo: `registro geral: ${resumo}` });
+    loja.anotarConversa(id, { quem: 'sistema', texto: `📝 Incluída no registro geral: ${resumo}` });
+  }
+  try { fs.mkdirSync(DIR_GERAL, { recursive: true }); E.gravarAtomico(arqGeral('ultimo.json'), JSON.stringify({ ts: new Date().toISOString(), resumo, texto: E.cortar(r.texto, 8000), contextos: g.contextos, custoUsd: g.custoUsd || 0 })); } catch { /* só o aviso no painel se perde */ }
+  encerrarGeral();
+}
+/** O que o painel vê do registro geral (no /state). */
+function estadoGeral() {
+  const u = ultimoGeral();
+  return {
+    atual: geral ? { fase: geral.fase, versao: geral.versao, desde: geral.desde, n: geral.contextos.length, erro: geral.erro || null, ...(geral.fase === 'pronto' ? { rascunho: geral.rascunho } : {}) } : null,
+    ultimo: u ? { ts: u.ts, resumo: u.resumo, texto: u.texto, n: (u.contextos || []).length, custoUsd: u.custoUsd || 0 } : null,
+    erro: ultimoErroGeral,
+  };
+}
+
 function limparFilaDoTurno(id) {
   for (const a of [arqFila(id), arqEntregues(id), `${arqFila(id).replace(/\.json$/, '')}.trava`]) { try { fs.rmSync(a, { force: true }); } catch { /* já saiu */ } }
 }
@@ -899,6 +1055,13 @@ const proibido = (model) => /fable/i.test(String(model || ''));
 function padraoModelo() {
   const m = (config().modelos && config().modelos.orquestrador) || {};
   return { model: proibido(m.model) ? 'sonnet' : (m.model || null), effort: m.effort || null };
+}
+/** VM como executor (orquestrador.json → "vm": { "host": "<alias ssh>", "executor": true }; desligado por padrão): a
+ *  fachada do mvn vai na frente do PATH dos turnos; o Maven pesado roda na VM e volta para cá se ela cair (scripts/vm.sh). */
+function envVm() {
+  const v = config().vm || {};
+  if (v.executor !== true || !v.host) return {};
+  return { PATH: `${path.join(RAIZ, 'scripts', 'vm-fachada')}${path.delimiter}${process.env.PATH || ''}`, ORQ_VM_HOST: v.host };
 }
 function flagsTurno(c) {
   const cfg = config();
@@ -1142,7 +1305,7 @@ function lancarTurnoSolto(c, argv, texto) {
   let filho;
   try {
     filho = iniciarClaude(argv, {
-      cwd: RAIZ, env: { ...process.env, ORQ_CONTEXTO: c.id, ORQ_RAIZ: RAIZ, ORQ_FILA: arqFila(c.id) }, stdio: fds, detached: true,
+      cwd: RAIZ, env: { ...process.env, ...envVm(), ORQ_CONTEXTO: c.id, ORQ_RAIZ: RAIZ, ORQ_FILA: arqFila(c.id) }, stdio: fds, detached: true,
       limiteSeg: Math.round(((config().turnos || {}).maxMinutos || 0) * 60),
     });
   } finally { for (const fd of fds) { try { fs.closeSync(fd); } catch { /* ok */ } } }
@@ -1300,6 +1463,62 @@ const arqSessao = (id) => loja.arquivoRun(id, 'sessao.json');
 function lerSessaoMarca(id) { try { return JSON.parse(fs.readFileSync(arqSessao(id), 'utf8')); } catch { return null; } }
 function marcarSessao(c) { try { fs.writeFileSync(arqSessao(c.id), JSON.stringify({ sessionId: c.sessionId, fechadasAoAbrir: etapasFechadas(c).length })); } catch { /* ok */ } }
 
+/*
+ * Troca por tamanho (config `sessao.novaPorTamanho`, em tokens; ex.: 300 mil): numa etapa longa a troca por etapa
+ * nunca dispara (uma missão real chegou a quase 800 mil tokens relidos por chamada numa etapa só).
+ * Na virada do turno, se a última chamada da sessão leu mais que o limite, o turno abre sessão nova com a mesma
+ * passagem, mais o "onde parei" da conversa. Abaixo de 100 mil não vale: a sessão nova já abre com cerca de 55 mil.
+ * Dentro de um turno que cresce sozinho, quem segura é a compactação do Claude (`autoCompactWindow` no
+ * .claude/settings.json, 400 mil).
+ */
+const MIN_TAMANHO = 100000;
+const emMil = (n) => `${Math.round(n / 1000)} mil`;
+function limiteTamanho() {
+  const n = Number((config().sessao || {}).novaPorTamanho) || 0;
+  return n > 0 ? Math.max(MIN_TAMANHO, n) : 0;
+}
+/** Contexto (tokens) da última chamada da líder nesta sessão, lido do fim do transcript do Claude; null sem dado. */
+function contextoDaSessao(sessionId) {
+  if (!sessionId) return null;
+  const arq = path.join(require('./transcritos.js').pastaProjeto(RAIZ), `${sessionId}.jsonl`);
+  let fd;
+  try {
+    fd = fs.openSync(arq, 'r');
+    const tam = fs.fstatSync(fd).size;
+    const n = Math.min(tam, 4 * 1024 * 1024);
+    const buf = Buffer.alloc(n);
+    fs.readSync(fd, buf, 0, n, tam - n);
+    const linhas = buf.toString('utf8').split('\n');
+    for (let i = linhas.length - 1; i >= 0; i--) {
+      if (!linhas[i].includes('"usage"')) continue;
+      let d;
+      try { d = JSON.parse(linhas[i]); } catch { continue; } // a primeira linha do pedaço pode vir cortada
+      const m = (d && d.message) || {};
+      if (d.type !== 'assistant' || d.isSidechain || !m.usage || m.model === '<synthetic>') continue;
+      const u = m.usage;
+      return (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
+    }
+  } catch { /* sem transcript */ } finally {
+    if (fd !== undefined) try { fs.closeSync(fd); } catch { /* ok */ }
+  }
+  return null;
+}
+/** Últimas falas da conversa da missão (ENG e líder), para a sessão nova saber onde a etapa parou. */
+function ondeParei(id, quantas = 6) {
+  let bruto = '';
+  try { bruto = fs.readFileSync(loja.arquivoRun(id, 'conversa.jsonl'), 'utf8'); } catch { return []; }
+  const linhas = bruto.split('\n');
+  const xs = [];
+  for (let i = linhas.length - 1; i >= 0 && xs.length < quantas; i--) {
+    let d;
+    try { d = JSON.parse(linhas[i]); } catch { continue; }
+    const t = String((d && d.texto) || '').replace(/\s+/g, ' ').trim();
+    if (!t || !['voce', 'agente'].includes(d.quem) || t.startsWith('📝')) continue; // o Registrar não é a etapa
+    xs.unshift(`- ${d.quem === 'voce' ? 'ENG' : 'Líder (você, na sessão anterior)'}: ${E.cortar(t, 600)}`);
+  }
+  return xs;
+}
+
 /**
  * Onde o ciclo guarda os arquivos. A pasta segue o nome do card (`repo` do contexto) ou o do repositório (`titulo`),
  * conforme a missão nasceu: procura nas duas e fica com as pastas `AAAA-MM-DD-*` abertas desde a criação do contexto
@@ -1319,40 +1538,64 @@ function arquivosDoCiclo(c) {
   return { nomes, pastas: (recentes.length ? recentes : pastas).map((p) => p.rel).sort(), diarios };
 }
 
-function promptPassagem(c, fechadas) {
+function promptPassagem(c, fechadas, troca = { motivo: 'etapa' }) {
   const decididas = (c.decisoes || []).filter((d) => d.resposta).slice(-8)
     .map((d) => `- ${E.cortar(String(d.texto || ''), 160)} → ${E.cortar(String(d.resposta), 160)}`);
   const ciclo = arquivosDoCiclo(c);
   const onde = ciclo.pastas.length
     ? `a pasta do ciclo: ${ciclo.pastas.join(', ')} (spec.md, plano.md, tarefas.md e o que mais houver nela)`
     : `a pasta do ciclo em specs/ (procure por ${ciclo.nomes.join(' ou ') || 'o card ou o repositório'}: spec.md, plano.md, tarefas.md)`;
+  const porTamanho = troca.motivo === 'tamanho';
+  const parei = porTamanho ? ondeParei(c.id) : [];
   return [
-    `[orq] contexto=${c.id} origem=office — SESSÃO NOVA (troca por etapa, para economizar token). A conversa anterior NÃO está no seu contexto: o que vale está nos arquivos.`,
+    porTamanho
+      ? `[orq] contexto=${c.id} origem=office — SESSÃO NOVA (troca por tamanho: a sessão anterior relia ${emMil(troca.tamanho)} de contexto por chamada, acima do limite de ${emMil(troca.limite)}; troca para economizar token). A conversa anterior NÃO está no seu contexto: o que vale está nos arquivos.`
+      : `[orq] contexto=${c.id} origem=office — SESSÃO NOVA (troca por etapa, para economizar token). A conversa anterior NÃO está no seu contexto: o que vale está nos arquivos.`,
+    porTamanho
+      ? `A troca foi NO MEIO da etapa ${c.passoAtual || 'atual'}: ela continua em andamento. Retome do ponto em que parou, sem recomeçar a etapa nem refazer o que já rodou; o estado da skill, os relatórios e as falas abaixo dizem onde. Subagente ou tarefa em segundo plano da sessão anterior não avisa esta sessão: confira o resultado pelos arquivos de saída antes de relançar.`
+      : '',
     `Retome por eles, sem refazer etapa concluída:`,
     `1. node .claude/office/estado.js status --contexto ${c.id}`,
     `2. ${onde}${ciclo.diarios.length ? ` e o diário ${ciclo.diarios.join(', ')}` : ''}`,
     `3. os relatórios de worker e verificador da pasta do ciclo e o estado que a skill da etapa guarda nos arquivos dela.`,
     fechadas.length ? `Etapas concluídas até aqui:\n${fechadas.map((n) => `- ${n.id}${n.resumo ? `: ${E.cortar(String(n.resumo), 200)}` : ''}`).join('\n')}` : '',
     decididas.length ? `Decisões do ENG já dadas (as últimas):\n${decididas.join('\n')}` : '',
+    parei.length ? `Onde a conversa da missão parou (últimas falas, cortadas):\n${parei.join('\n')}` : '',
     'Se algo que você precisa não estiver nos arquivos, pergunte ao ENG em vez de supor. Antes de fechar a próxima etapa, grave as decisões novas no diário e no estado: a próxima sessão também começa limpa.',
     '',
   ].filter((x) => x !== '').join('\n');
 }
 
-/** Decide se este turno abre sessão nova. Só missão (chat não tem etapa) e só quando uma etapa fechou desde que a sessão abriu. */
+/**
+ * Decide se este turno abre sessão nova. Só missão (chat não tem etapa). Por etapa: uma etapa fechou desde que a
+ * sessão abriu (`novaPorEtapa`). Por tamanho: a última chamada da sessão passou de `novaPorTamanho` tokens.
+ */
 function trocarSessaoSeCabe(c, texto, primeiro) {
-  if (primeiro || ehChat(c) || !(config().sessao || {}).novaPorEtapa) return { c, texto, primeiro };
+  const s = config().sessao || {};
+  const limite = limiteTamanho();
+  if (primeiro || ehChat(c) || (!s.novaPorEtapa && !limite)) return { c, texto, primeiro };
   const atual = contexto(c.id) || c;
   const fechadas = etapasFechadas(atual);
-  const marca = lerSessaoMarca(c.id);
-  if (!marca) { marcarSessao(atual); return { c, texto, primeiro }; } // primeira vez: só marca o ponto de partida
-  if (fechadas.length <= marca.fechadasAoAbrir) return { c, texto, primeiro };
+  let troca = null;
+  if (s.novaPorEtapa) {
+    const marca = lerSessaoMarca(c.id);
+    if (!marca) marcarSessao(atual); // primeira vez: só marca o ponto de partida
+    else if (fechadas.length > marca.fechadasAoAbrir) troca = { motivo: 'etapa' };
+  }
+  if (!troca && limite) {
+    const tamanho = contextoDaSessao(c.sessionId);
+    if (tamanho != null && tamanho >= limite) troca = { motivo: 'tamanho', tamanho, limite };
+  }
+  if (!troca) return { c, texto, primeiro };
   const novaSessao = crypto.randomUUID();
-  loja.registrar({ tipo: 'contexto.sessao', contexto: c.id, sessionId: novaSessao, rotacao: true });
+  loja.registrar({ tipo: 'contexto.sessao', contexto: c.id, sessionId: novaSessao, rotacao: true, motivo: troca.motivo, ...(troca.tamanho ? { tamanho: troca.tamanho, limite: troca.limite } : {}) });
   const novo = { ...(contexto(c.id) || c), sessionId: novaSessao };
   marcarSessao(novo);
-  loja.anotarConversa(c.id, { quem: 'sistema', texto: `Sessão nova do Claude a partir daqui (${fechadas.length} etapa(s) fechada(s)): o contexto anterior foi deixado para trás e o estado vem dos arquivos do ciclo. Sessão antiga: claude --resume ${c.sessionId}` });
-  return { c: novo, texto: `${promptPassagem(novo, fechadas)}\n${texto}`, primeiro: true };
+  const porque = troca.motivo === 'tamanho'
+    ? `a sessão relia ${emMil(troca.tamanho)} de contexto por chamada, acima do limite de ${emMil(troca.limite)}, no meio da etapa ${novo.passoAtual || 'atual'}`
+    : `${fechadas.length} etapa(s) fechada(s)`;
+  loja.anotarConversa(c.id, { quem: 'sistema', texto: `Sessão nova do Claude a partir daqui (${porque}): o contexto anterior foi deixado para trás e o estado vem dos arquivos do ciclo. Sessão antiga: claude --resume ${c.sessionId}` });
+  return { c: novo, texto: `${promptPassagem(novo, fechadas, troca)}\n${texto}`, primeiro: true };
 }
 
 /*
@@ -1369,7 +1612,8 @@ function textoConferencia(id, tr) {
   const mil = (n) => `${Math.round(n / 1000)} mil`;
   const eco = e.antes && e.antes.ultimo && e.depois && e.depois.medio
     ? ` Contexto relido por chamada: ${mil(e.antes.ultimo)} antes da troca, ${mil(e.depois.medio)} em média depois.` : '';
-  const cab = `Conferência da troca de sessão${tr.gatilho ? ` (depois de ${tr.gatilho.passo})` : ''}: **${tr.veredito}**.`;
+  const de = tr.motivo === 'tamanho' ? ` (por tamanho${tr.tamanho ? `, ${mil(tr.tamanho)}` : ''})` : tr.gatilho ? ` (depois de ${tr.gatilho.passo})` : '';
+  const cab = `Conferência da troca de sessão${de}: **${tr.veredito}**.`;
   if (!sinais.length) return `${cab} A sessão nova retomou pelos arquivos, sem sinal de perda.${eco}`;
   return [
     `${cab}${eco}`,
@@ -1379,7 +1623,7 @@ function textoConferencia(id, tr) {
 }
 function conferirTrocaDeSessao(id) {
   const c = contexto(id);
-  if (SIMULAR || !c || ehChat(c) || conferindo.has(id) || !(config().sessao || {}).novaPorEtapa || !fs.existsSync(ARQ_CONFERIR)) return;
+  if (SIMULAR || !c || ehChat(c) || conferindo.has(id) || !((config().sessao || {}).novaPorEtapa || limiteTamanho()) || !fs.existsSync(ARQ_CONFERIR)) return;
   conferindo.add(id);
   // na fila de gravação da loja: roda depois que os eventos deste turno (custo, passos) chegaram ao disco
   loja.enfileirar(async () => {
@@ -1454,6 +1698,7 @@ function simularChat(c, msg) {
 
 function recuperarAoIniciar() {
   if (SIMULAR) return;
+  recuperarGeral(); // rascunho do 📝 Registrar geral que esperava aprovação
   for (const c of estadoProjetado().contextos) {
     const solto = c.origem === 'office' && (c.status === 'TRABALHANDO' || c.status === 'PAUSADO') ? lerMetaTurno(c.id) : null;
     if (solto) {
@@ -1544,6 +1789,26 @@ function rotuloModelo(esc) {
   const m = esc && esc.model ? nome(esc.model) : `padrão (${nome(pad.model || 'sonnet')})`;
   const e = esc && esc.effort ? ef(esc.effort) : (pad.effort ? `padrão (${ef(pad.effort)})` : 'padrão');
   return `${m} · esforço ${e}`;
+}
+
+/** 📝 Registrar geral: monta o dossiê de todas as conversas com o que registrar e abre a sessão que prepara o rascunho. */
+async function registrarGeral() {
+  if (geral) return { ok: true, fase: geral.fase, jaExistia: true };
+  const lista = await pendentesGeral();
+  if (geral) return { ok: true, fase: geral.fase, jaExistia: true }; // dois cliques seguidos
+  if (!lista.length) throw Object.assign(new Error('nada novo para registrar: nenhuma conversa tem mensagem depois do último registro dela'), { codigo: 409 });
+  fs.mkdirSync(DIR_GERAL, { recursive: true });
+  const arq = arqGeral(`dossie-${E.carimbo()}.md`);
+  fs.writeFileSync(arq, montarDossie(lista));
+  for (const f of fs.readdirSync(DIR_GERAL).filter((n) => /^dossie-.*\.md$/.test(n)).sort().slice(0, -5)) { try { fs.rmSync(arqGeral(f), { force: true }); } catch { /* ok */ } } // guarda os 5 últimos
+  const rel = path.relative(RAIZ, arq).split(path.sep).join('/');
+  const g = { fase: 'preparando', sessao: null, rascunho: '', versao: 0, desde: new Date().toISOString(), filho: null, contextos: lista.map((x) => x.c.id), dossie: rel, erro: null };
+  geral = g; ultimoErroGeral = null;
+  prepararGeral(g, promptGeralPreparar(cfgRegistro(), rel, lista)).catch((e) => {
+    if (geral === g) encerrarGeral();
+    ultimoErroGeral = { ts: new Date().toISOString(), texto: `O registro geral não abriu: ${e.message}` };
+  });
+  return { ok: true, fase: 'preparando', n: lista.length };
 }
 
 const acoes = {
@@ -1867,12 +2132,14 @@ const acoes = {
    * aparece num popup; só com o "Aprovar" a cópia grava (registro-aprovar). Ajustar refaz, Descartar joga fora.
    */
   async registrar(corpo) {
+    if (corpo.contextoId === GERAL) return registrarGeral();
     const c = contexto(texto(corpo.contextoId, 'contextoId', 200));
     if (!c) throw Object.assign(new Error('contexto não encontrado'), { codigo: 404 });
     if (c.origem === 'terminal') throw Object.assign(new Error('esta sessão é do seu terminal: registre por lá'), { codigo: 409 });
     if (c.noTerminal) throw Object.assign(new Error('este contexto está no terminal; devolva ao Office antes de registrar'), { codigo: 409 });
     const atual = registros.get(c.id);
     if (atual) return { ok: true, fase: atual.fase, jaExistia: true };
+    if (geral && geral.contextos.includes(c.id)) throw Object.assign(new Error('esta conversa está no 📝 registro geral em andamento: aprove ou descarte o geral antes'), { codigo: 409 });
     if (!c.sessionId) throw Object.assign(new Error('esta conversa ainda não tem sessão do Claude: ainda não há o que registrar'), { codigo: 409 });
     loja.registrar({ tipo: 'registro.pedido', contexto: c.id });
     const reg = { fase: 'preparando', sessao: null, rascunho: '', versao: 0, desde: new Date().toISOString(), filho: null };
@@ -1887,6 +2154,13 @@ const acoes = {
 
   /** Aprovou o rascunho no popup: a mesma cópia grava (só a versão que ele leu). */
   async 'registro-aprovar'(corpo) {
+    if (corpo.contextoId === GERAL) {
+      if (!geral || geral.fase !== 'pronto') throw Object.assign(new Error('não há rascunho do registro geral esperando aprovação'), { codigo: 409 });
+      if (corpo.versao != null && Number(corpo.versao) !== geral.versao) throw Object.assign(new Error('o rascunho mudou desde que você abriu: leia a versão nova'), { codigo: 409 });
+      const g = geral;
+      gravarGeral(g).catch((e) => { if (geral === g) { g.fase = 'pronto'; g.erro = `O registro não foi gravado: ${e.message}`; salvarGeral(); } });
+      return { ok: true };
+    }
     const c = contexto(texto(corpo.contextoId, 'contextoId', 200));
     if (!c) throw Object.assign(new Error('contexto não encontrado'), { codigo: 404 });
     const reg = registros.get(c.id);
@@ -1899,6 +2173,13 @@ const acoes = {
 
   /** Pediu ajuste no rascunho: a cópia refaz com o que ele escreveu (ainda sem gravar). */
   async 'registro-ajustar'(corpo) {
+    if (corpo.contextoId === GERAL) {
+      const ajuste = texto(corpo.texto, 'texto');
+      if (!geral || geral.fase !== 'pronto') throw Object.assign(new Error('não há rascunho do registro geral para ajustar'), { codigo: 409 });
+      const g = geral;
+      prepararGeral(g, SIMULAR ? '' : promptRegistroAjustar({ id: GERAL }, ajuste)).catch((e) => { if (geral === g) { g.fase = 'pronto'; g.erro = `O ajuste não rodou: ${e.message}`; salvarGeral(); } });
+      return { ok: true };
+    }
     const c = contexto(texto(corpo.contextoId, 'contextoId', 200));
     if (!c) throw Object.assign(new Error('contexto não encontrado'), { codigo: 404 });
     const ajuste = texto(corpo.texto, 'texto');
@@ -1911,6 +2192,12 @@ const acoes = {
 
   /** Descartou: nada é gravado e a cópia some (também no meio do preparo). */
   async 'registro-descartar'(corpo) {
+    if (corpo.contextoId === GERAL) {
+      if (!geral) return { ok: true, vazio: true };
+      if (geral.fase === 'gravando') throw Object.assign(new Error('o registro geral já está sendo gravado: espere terminar'), { codigo: 409 });
+      encerrarGeral();
+      return { ok: true };
+    }
     const c = contexto(texto(corpo.contextoId, 'contextoId', 200));
     if (!c) throw Object.assign(new Error('contexto não encontrado'), { codigo: 404 });
     const reg = registros.get(c.id);
@@ -2047,6 +2334,17 @@ const acoes = {
     loja.registrar({ tipo: 'contexto.terminal', contexto: c.id, valor: levar });
     return { ok: true, comando: c.sessionId ? `cd "${RAIZ}" && claude --resume ${c.sessionId}` : null };
   },
+
+  /** Aba VM: instância orq-* na VM (scripts/vm.sh): parar, reiniciar ou ver o log; e ler a VM agora. */
+  async vmParar(corpo) { return vmMon.acao('parar', corpo.nome); },
+  async vmReiniciar(corpo) { return vmMon.acao('reiniciar', corpo.nome); },
+  async vmLog(corpo) { return vmMon.acao('log', corpo.nome); },
+  async vmConferir() { return vmMon.ler({ forcar: true }); },
+
+  /** Marca ou desmarca um item do checklist "para subir em prod" do épico; a marcação fica salva no servidor. */
+  async subidaChecklist(corpo) {
+    return subida.marcar(RAIZ, String(corpo.epico || ''), String(corpo.id || ''), corpo.feito);
+  },
 };
 
 async function atender(req, res) {
@@ -2080,6 +2378,8 @@ async function atender(req, res) {
           config: { nome: cfg.nome, time: cfg.time, modo: cfg.modo, maxContextos: cfg.maxContextos, gatilho: cfg.gatilho.habilitado !== false, modelos: { padrao: padraoModelo(), lista: MODELOS, esforcos: ESFORCOS }, registro: (({ configurado, resumo, onde }) => ({ configurado, resumo, onde }))(cfgRegistro()) },
           servidor: { simulado: SIMULAR, versao: VERSAO, raiz: RAIZ, turnosRodando: [...processos.keys()], pausar: !WINDOWS },
           limites: cache.limites || null,
+          vm: vmMon.resumo(),
+          registroGeral: estadoGeral(),
         });
         // quem manda If-None-Match com o hash da última resposta recebe 304 (sem corpo) quando nada mudou
         const etag = `"${crypto.createHash('md5').update(corpo).digest('hex')}"`;
@@ -2094,15 +2394,24 @@ async function atender(req, res) {
         return enviar(res, c ? 200 : 404, c ? { decisoes: c.decisoes || [] } : { erro: 'contexto não encontrado' });
       }
       if (rota === '/aprendizado') return enviar(res, 200, await montarAprendizado());
+      if (rota === '/registro-geral/previa') {
+        // o que o 📝 Registrar geral vai juntar: cada conversa com mensagem depois do último registro dela
+        const lista = (await pendentesGeral()).map(({ c, desde, msgs }) => ({ id: c.id, titulo: c.titulo || c.repo, tipo: ehChat(c) ? 'chat' : 'missão', desde: desde ? new Date(desde).toISOString() : c.criadoEm, nunca: !desde, mensagens: msgs.length, suas: msgs.filter((m) => m.quem === 'voce').length }));
+        const ocupados = [...registros.keys()].map((id) => { const c = contexto(id); return c ? c.titulo || c.repo : id; });
+        return enviar(res, 200, { conversas: lista, comRegistroProprio: ocupados, ultimo: (estadoGeral().ultimo || null) });
+      }
       if (rota === '/meus-cards/subida') {
         // Notas "para subir em prod" por épico: time/subida-prod/<EPICO>.md (só nomes de chave e origem do valor, nunca o valor de segredo).
-        const k = url.searchParams.get('epico') || '';
-        if (!/^[A-Z][A-Z0-9]+-\d+$/.test(k)) return enviar(res, 400, { erro: 'épico inválido' });
-        let texto = '';
-        try { texto = fs.readFileSync(path.join(RAIZ, 'time', 'subida-prod', `${k}.md`), 'utf8'); } catch { /* sem nota */ }
-        return enviar(res, 200, { epico: k, texto });
+        // O checklist da nota vem à parte, com as marcações do ENG (time/subida-prod/<EPICO>.checklist.json).
+        return enviar(res, 200, subida.ler(RAIZ, url.searchParams.get('epico') || ''));
       }
-      if (rota === '/meus-cards') return enviar(res, 200, await meusCards.ler(url.searchParams.get('forcar') === '1'));
+      if (rota === '/meus-cards') {
+        const r = await meusCards.ler(url.searchParams.get('forcar') === '1');
+        let subidas = {};
+        try { subidas = subida.resumos(RAIZ); } catch { /* sem notas */ }
+        return enviar(res, 200, { ...r, subidas });
+      }
+      if (rota === '/vm') return enviar(res, 200, await vmMon.ler({ forcar: url.searchParams.get('forcar') === '1' }));
       if (rota === '/acessos') {
         if (SIMULAR) return enviar(res, 200, { simulado: true, lidoEm: Date.now(), itens: {}, rotulos: {} });
         return enviar(res, 200, await acessos.ler({ forcar: url.searchParams.get('forcar') === '1' }));
@@ -2183,6 +2492,7 @@ recarregarEstaticos().then(() => servidor6.listen(PORTA, '::1')).catch(() => {})
   recuperarAoIniciar();
   setInterval(refrescar, 1000);
   meusCards.iniciar(); // Meus Cards sempre atualizado: relê o Jira em segundo plano
+  vmMon.iniciar(); // aba VM: lê a VM pelo SSH (15 s com a aba aberta; sem ela, só com a conexão já aberta)
   console.log(`Office ${SIMULAR ? '(SIMULAÇÃO) ' : ''}em http://localhost:${PORTA}  ·  raiz ${RAIZ}`);
   if (SIMULAR) {
     // dois contextos de demonstração para o escritório já abrir com vida
@@ -2215,6 +2525,7 @@ function encerrar() {
   for (const t of processos.values()) { clearInterval(t.timer); try { if (t.salvar) t.salvar(true); } catch { /* ok */ } }
   for (const p of paralelos.values()) { try { encerrarProcesso(p.filho); } catch { /* ok */ } }
   for (const r of registros.values()) { try { encerrarProcesso(r.filho); } catch { /* ok */ } }
+  if (geral) { try { encerrarProcesso(geral.filho); } catch { /* ok */ } }
   try { servidor6.close(); } catch { /* ok */ }
   servidor.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 1500).unref();

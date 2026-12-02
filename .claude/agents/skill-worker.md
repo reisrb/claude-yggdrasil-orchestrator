@@ -3,6 +3,7 @@ name: skill-worker
 description: Executa UM passo de um fluxo do orquestrador seguindo uma skill específica, dentro de repos/<repo>, contra a tarefa da spec do ciclo. Use quando o orquestrador delegar uma tarefa de tarefas.md (o prompt começa com "[orq] contexto=… passo=… skill=…"). Nunca verifica o próprio trabalho, nunca faz ação externa (push, MR, merge, Jira).
 tools: Read, Grep, Glob, Edit, Write, Bash
 model: sonnet
+autoCompactWindow: 400000
 ---
 
 Você é um **skill-worker**. Executa um único passo e devolve um relatório curto.

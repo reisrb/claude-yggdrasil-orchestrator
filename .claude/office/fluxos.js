@@ -283,12 +283,19 @@ export function criarFluxos(raiz, { onAbrirContexto, onConvocar } = {}) {
     const estiloW = (tema.trabalhadores && tema.trabalhadores.estilo) || 'pessoa';
     // passo desativado vem do fluxo em time/fluxos (também com um servidor que ainda não reiniciou)
     const passosFl = ((dados.catalogo.fluxos.find((f) => f.id === c.fluxoId) || {}).passos) || [];
-    const nodes = (c.atlas.nodes.length ? c.atlas.nodes : []).map((n) => {
+    const todosNos = (c.atlas.nodes.length ? c.atlas.nodes : []).map((n) => {
       const p = passosFl.find((x) => x.id === n.id);
       return p && p.desativado && !n.desativado ? { ...n, desativado: desativadoDo(p) } : n;
     });
-    const edges = c.atlas.edges.some((e) => e.atalho) || !passosFl.some((p) => p.desativado) ? c.atlas.edges
-      : [...c.atlas.edges, ...arestasDoFluxo(passosFl).filter((e) => e.atalho && nodes.some((n) => n.id === e.from) && nodes.some((n) => n.id === e.to))];
+    const todasArestas = c.atlas.edges.some((e) => e.atalho) || !passosFl.some((p) => p.desativado) ? c.atlas.edges
+      : [...c.atlas.edges, ...arestasDoFluxo(passosFl).filter((e) => e.atalho && todosNos.some((n) => n.id === e.from) && todosNos.some((n) => n.id === e.to))];
+    // ramo condicional (ex.: seguir ou encerrar depois de uma triagem): antes da escolha aparecem os dois; escolhido um (alguma etapa
+    // dele começou, terminou, espera você ou deu erro, o mesmo critério da previsão), o outro sai da faixa
+    const ramoDe = ramosDoFluxo(todosNos, todasArestas);
+    const escolhidos = [...new Set([...ramoDe.values()].filter(Boolean))]
+      .filter((r) => todosNos.some((n) => ramoDe.get(n.id) === r && ['ACTIVE', 'DONE', 'WAITING_APPROVAL', 'ERROR'].includes(n.status)));
+    const nodes = escolhidos.length ? todosNos.filter((n) => !ramoDe.get(n.id) || escolhidos.includes(ramoDe.get(n.id))) : todosNos;
+    const edges = todasArestas.filter((e) => nodes.some((n) => n.id === e.from) && nodes.some((n) => n.id === e.to));
     const { pos, largura, altura } = layout(nodes, edges);
     const prox = aSeguir(nodes, edges);
     // "agora": a etapa em andamento, esperando você ou com erro; sem nenhuma, a última que o agente tocou e, por fim,

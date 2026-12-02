@@ -189,6 +189,12 @@ function renderizar() {
   registroUI.configurar(config.registro);
   // o rascunho do 📝 Registrar abre sozinho na conversa que está na tela
   registroUI.observar(state.contextos, visao === 'chats' ? chats.ativoId() : ['escritorio', 'painel'].includes(visao) ? selecionado : null);
+  // 📝 Registrar geral (ao lado de "+ Nova missão"): rótulo pela fase; rascunho e resultado abrem sozinhos
+  registroUI.observarGeral(dados.registroGeral);
+  if (visao === 'cards' && meusCards.missoesMudaram) meusCards.missoesMudaram(); // botão 💬 Abrir conversa nos cartões
+  { const v = dados.vm || {}, l = document.querySelector('nav a[data-visao="vm"]'); // ponto na aba VM: alerta ou fora do ar; sem VM configurada, a aba some
+    if (l) { l.hidden = v.configurada === false; l.classList.toggle('vm-alerta', !!v.alerta || v.conectado === false); l.title = v.conectado === false ? 'A VM não responde pelo SSH: o Maven pesado roda aqui' : v.alerta ? 'VM com CPU, memória ou disco acima de 85%' : 'A VM onde roda o Maven pesado das missões'; } }
+  { const bg = registroUI.botaoGeral(), b = $('#btn-registro-geral'); if (b) { b.textContent = bg.texto; b.className = `btn ${bg.classe}`.trim(); b.title = bg.dica || ''; } }
   renderizarLista(state);
   renderizarDetalhe(state);
   if (visao === 'painel') renderizarPainel(state);
@@ -1238,9 +1244,18 @@ const aprendizado = criarAprendizado($('#pagina-aprendizado'));
 const biblioteca = criarBiblioteca($('#pagina-biblioteca'), { api, toast });
 // Meus Cards por import dinâmico: com um servidor que ainda não serve o meuscards.js (a tela se atualiza sozinha,
 // o servidor só ao reiniciar), o resto do Office segue funcionando e a aba só pede para reiniciar
+let vmTela = { mostrar() {}, esconder() {} }; // aba VM (vmtela.js), carregada sob demanda como o Meus Cards
+import('./vmtela.js').then(({ criarVm }) => {
+  vmTela = criarVm($('#pagina-vm'), { api, toast, esc });
+  if (visao === 'vm') vmTela.mostrar();
+}).catch(() => { $('#pagina-vm').innerHTML = '<div class="mc-corpo"><div class="mc-aviso ruim">O servidor do Office ainda não tem a aba VM: ele precisa reiniciar (bandeja, "Reiniciar o servidor").</div></div>'; });
 let meusCards = { mostrar() {}, esconder() {} };
 import('./meuscards.js').then(({ criarMeusCards }) => {
-  meusCards = criarMeusCards($('#pagina-cards'));
+  meusCards = criarMeusCards($('#pagina-cards'), {
+    missoes: () => (dados ? dados.state.contextos : []),
+    // botão "Abrir conversa" do cartão: abre a missão na lateral, aba Conversa, sem sair de Meus Cards
+    abrirConversa: (id) => { selecionar(id); mostrarAba('conversa'); },
+  });
   if (visao === 'cards') meusCards.mostrar(new URLSearchParams(location.hash.split('?')[1] || '').get('epico'));
 }).catch(() => {
   $('#pagina-cards').innerHTML = '<div class="mc-corpo"><div class="mc-aviso ruim">O servidor do Office ainda não tem a aba Meus Cards: ele precisa reiniciar (menu da bandeja, "Reiniciar o servidor", quando nenhum turno estiver rodando).</div></div>';
@@ -1254,6 +1269,7 @@ const chats = criarChats($('#pagina-chats'), {
   api, toast, esc, hora, ha, guardado, refrescar: () => atualizarJa(), registro: registroUI,
 });
 $('#btn-chat').addEventListener('click', () => { location.hash = '#/chats?novo=1'; chats.abrir('novo'); });
+$('#btn-registro-geral').addEventListener('click', () => registroUI.pedirGeral());
 
 function renderizarLimites(l) {
   const box = $('#limites');
@@ -1284,7 +1300,7 @@ function renderizarLimites(l) {
 function rota() {
   const [nome, q] = location.hash.replace(/^#\/?/, '').split('?');
   const alvo = nome === 'atlas' ? 'fluxos' : nome;
-  visao = ['cards', 'painel', 'fluxos', 'aprendizado', 'biblioteca', 'chats'].includes(alvo) ? alvo : 'escritorio';
+  visao = ['cards', 'painel', 'fluxos', 'aprendizado', 'biblioteca', 'chats', 'vm'].includes(alvo) ? alvo : 'escritorio';
   document.body.dataset.visao = visao;
   definirConvCheia(false);
   abrirCaixa(false);
@@ -1296,6 +1312,7 @@ function rota() {
   $('#pagina-aprendizado').hidden = visao !== 'aprendizado';
   $('#pagina-biblioteca').hidden = visao !== 'biblioteca';
   $('#pagina-chats').hidden = visao !== 'chats';
+  $('#pagina-vm').hidden = visao !== 'vm';
   if (visao === 'escritorio' && q) {
     // link direto: #/escritorio?andar=1 ou #/escritorio?vista=geral
     const u = new URLSearchParams(q);
@@ -1314,6 +1331,7 @@ function rota() {
   }
   if (visao === 'aprendizado') aprendizado.mostrar(); else aprendizado.esconder();
   if (visao === 'biblioteca') biblioteca.mostrar();
+  if (visao === 'vm') vmTela.mostrar(); else vmTela.esconder();
   if (visao === 'cards') meusCards.mostrar(new URLSearchParams(q || '').get('epico')); else meusCards.esconder(); // link direto: #/cards?epico=<chave>
   if (dados) renderizar();
 }

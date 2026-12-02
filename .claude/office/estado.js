@@ -86,9 +86,13 @@ function carregarConfig(raiz = RAIZ) {
     orcamento: cfg.orcamento || {},
     gatilho: cfg.gatilho || {},
     turnos: { maxMinutos: process.env.ORQ_TURNOS_MAX_MIN ? Number(process.env.ORQ_TURNOS_MAX_MIN) : Number.isFinite(cfg.turnos && cfg.turnos.maxMinutos) && cfg.turnos.maxMinutos >= 0 ? cfg.turnos.maxMinutos : 120 }, // limite de duração de um turno do Claude (0 = sem limite); vale mesmo com o servidor desligado
-    sessao: { novaPorEtapa: process.env.ORQ_SESSAO_NOVA ? process.env.ORQ_SESSAO_NOVA === '1' : Boolean(cfg.sessao && cfg.sessao.novaPorEtapa) }, // sessão nova do Claude a cada etapa fechada (economia de token); desligado por padrão
+    sessao: {
+      novaPorEtapa: process.env.ORQ_SESSAO_NOVA ? process.env.ORQ_SESSAO_NOVA === '1' : Boolean(cfg.sessao && cfg.sessao.novaPorEtapa), // sessão nova do Claude a cada etapa fechada (economia de token); desligado por padrão
+      novaPorTamanho: Number.isFinite(cfg.sessao && cfg.sessao.novaPorTamanho) && cfg.sessao.novaPorTamanho > 0 ? cfg.sessao.novaPorTamanho : 0, // sessão nova quando a última chamada passa de N tokens (0 = desligado; piso de 100 mil no server.js)
+    },
     registro: cfg.registro && typeof cfg.registro === 'object' ? cfg.registro : {}, // anotação do 📝 Registrar (veja o README)
     meusCards: cfg.meusCards && typeof cfg.meusCards === 'object' ? cfg.meusCards : {}, // aba Meus Cards: Jira direto pela API (veja jira.js)
+    vm: cfg.vm && typeof cfg.vm === 'object' ? cfg.vm : {}, // VM como executor do Maven pesado (scripts/vm.sh) e aba VM
   };
 }
 

@@ -7,6 +7,8 @@ description: Confere se a troca de sessão por etapa (orquestrador.json → sess
 
 Só lê as missões. Não mexe no estado do Office. Não retoma a sessão antiga. Não liga nem desliga a troca por conta própria.
 
+**Duas trocas:** por etapa (`sessao.novaPorEtapa`, quando uma etapa fecha) e por tamanho (`sessao.novaPorTamanho`, quando a última chamada da sessão passa do limite em tokens, mesmo no meio da etapa). Na troca por tamanho não há etapa fechada: o script não confere a gravação antes de fechar. Confira com mais cuidado se a sessão nova retomou do ponto em que parou, sem recomeçar a etapa nem relançar o que já rodava; a passagem leva as últimas falas da conversa para isso.
+
 **O Office já confere sozinho, sem gastar token:** ao fim de cada turno de missão com a troca ligada, o servidor roda o `conferir.js --registrar` num processo à parte (`conferirTrocaDeSessao` no `server.js`). Quando a última troca ganha um veredito, ou o veredito muda, o Office anota o resultado na conversa da missão e o registra em `aprendizado/sessao-por-etapa.md`. Esta skill é a conferência a fundo: chame-a quando a nota disser ATENÇÃO ou PROBLEMA, ou quando o usuário pedir.
 
 1. **Rode o script.** Ele não gasta token, então o usuário também pode rodar com `!`:
@@ -37,7 +39,8 @@ Só lê as missões. Não mexe no estado do Office. Não retoma a sessão antiga
 4. **Sugira o ajuste, sem aplicar.** Só mude arquivo com o ok explícito do usuário.
    - **Faltou gravar antes de fechar a etapa:** reforce a regra do líder (seção "Sessão nova por etapa" do `nucleo.md`; numa instância, a camada `time/` pode acrescentar o que gravar).
    - **Faltou algo na passagem:** ajuste o `promptPassagem` do `.claude/office/server.js`, que é o que a sessão nova recebe. A mudança só vale depois de reiniciar o Office.
-   - **PROBLEMA em mais de uma troca:** proponha desligar a troca (`sessao.novaPorEtapa: false`).
+   - **PROBLEMA em mais de uma troca:** proponha desligar a troca que falhou (`sessao.novaPorEtapa: false` ou `sessao.novaPorTamanho: 0`).
+   - **Troca por tamanho com retomada ruim:** proponha subir o limite (`sessao.novaPorTamanho`) em vez de desligar.
 
 5. **Registre o resultado** com:
    `node .claude/skills/sessao-por-etapa/conferir.js --registrar`

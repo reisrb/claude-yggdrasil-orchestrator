@@ -91,7 +91,11 @@ O nome vem da árvore que liga os nove mundos da mitologia nórdica: um tronco c
 <td><b>Conversa em tela cheia, com a caixa de mensagem</b><br><img src="docs/img/conversa-cheia.png" alt="Conversa em tela cheia"></td>
 </tr>
 <tr>
-<td><b>Meus Cards: seus cards do Jira por épico, sempre atualizados</b><br><img src="docs/img/meus-cards.png" alt="Meus Cards"></td>
+<td><b>Meus Cards: seus cards do Jira por épico, sempre atualizados, com 💬 Abrir conversa</b><br><img src="docs/img/meus-cards.png" alt="Meus Cards"></td>
+<td><b>Checklist "para subir em prod", marcado por seção</b><br><img src="docs/img/meus-cards-subida.png" alt="Checklist para subir em prod"></td>
+</tr>
+<tr>
+<td><b>VM como executor: o Maven pesado roda numa VM por SSH</b><br><img src="docs/img/vm.png" alt="Aba VM"></td>
 <td></td>
 </tr>
 </table>
@@ -305,6 +309,8 @@ Ao lado do Escritório: os cards do Jira atribuídos a você, **um cartão por �
 - **Clique no cartão:** a folha com os cards do épico, abertos e concluídos, cada um com link para o Jira e o status.
 - **Link da MR:** as MRs do GitLab (`…/-/merge_requests/N`) e os PRs do GitHub citados nos comentários dos cards aparecem como **MR !N**: no cartão do épico, sem repetir, e em cada card da folha. O clique abre a MR. A busca também acha pela MR (`!22`). Campos a mais onde procurar: `meusCards.camposMr`.
 - **Para subir em prod:** na folha do épico, a nota `time/subida-prod/<CHAVE>.md`, que o orquestrador escreve quando um ciclo altera algo que precisa ir a produção (secret, variável, parâmetro, config de deploy, script de banco): chave, origem do valor (nunca o valor), diferença entre homologação e produção, como conferir. As notas ficam fora do git.
+- **Checklist para subir:** a nota termina com `### Checklist para subir`, dividido em seções `#### <nome>` (ex.: Credencial prod, Deploy, Validação em prod), com o que conferir embaixo em itens. Na folha, cada seção vira **uma caixa marcável** (a seção inteira, não item por item), com a barra de progresso; o cartão do épico mostra **☑ Subida prod n/total**. As marcações ficam em `time/subida-prod/<CHAVE>.checklist.json`, gravadas pelo servidor: o orquestrador pode reescrever a nota sem apagar o que você já conferiu. `#### [x] <nome>` nasce marcada (o que o ciclo já fez). Renomear uma seção zera a marcação dela.
+- **💬 Abrir conversa:** o épico que tem missão no orquestrador (o `repo` da missão é a chave do épico ou de um card dele, ou o nome do serviço) mostra o botão no cartão e no rodapé da folha. Ele abre a conversa da missão **na lateral**, sem sair do Meus Cards.
 - **Acessos:** a faixa no topo mostra as conferências de [`acessos`](#acessos-por-etapa-acessos) (✔ ou ✘, com o que fazer no título) e o botão **Conferir agora**.
 - **Atualizados recentemente:** os 20 cards que mudaram por último.
 - **Sempre atualizado:** o servidor lê o Jira direto pela API REST (sem passar pelo Claude, sem gastar token de modelo) ao subir e de novo a cada `intervaloSeg` (padrão 2 min). Com a aba aberta, a tela pega a leitura nova sozinha a cada 30 s; **Atualizar** força uma leitura na hora.
@@ -367,6 +373,14 @@ Um cartão por skill, separadas em *skills do time*, *do núcleo* e *outras*. Ca
 
 O orquestrador faz o mesmo pela linha de comando: `estado.js skill desativar <nome>`.
 
+### VM como executor (aba VM)
+Para aliviar o PC, o **Maven pesado** (compile, test, package, verify, install) das missões pode rodar numa VM Linux por SSH, sem mudar nada nas skills. Desligado por padrão.
+- **Ligar:** um alias com chave no `~/.ssh/config` (ex.: `Host minha-vm`, `IdentityFile`, `ControlMaster auto`, `ControlPath ~/.ssh/cm-%C`, `ControlPersist 15m`), depois `orquestrador.json` → `"vm": { "host": "minha-vm", "executor": true }` e `scripts/vm.sh preparar` (copia os JDKs de `~/.jdks`, o Maven e o `settings.xml`; recusa `settings.xml` com senha).
+- **Como funciona:** o Office põe `scripts/vm-fachada/mvn` na frente do `PATH` dos turnos. O `vm.sh` espelha a pasta do projeto na VM por `rsync` (sem `target/`), roda o Maven lá e traz os `target/` de volta. **Se a VM cair ou o build falhar lá, roda aqui** (o resultado nunca piora). Cada execução fica em `aprendizado/vm-executor.log`.
+- **Conexão sob demanda:** ninguém mantém a VM conectada o tempo todo. O `vm.sh` abre a conexão (`scripts/vm-conexao.sh conectar`, só por chave, nunca pede senha) quando vai rodar algo e **vigia enquanto roda**: caiu ou travou, reabre. Sem uso, fecha sozinha (`ControlPersist`). Se o SSH cair no meio, o `mvn` reconecta e repete na VM; o `exec` reconecta e avisa. Quedas e voltas: `aprendizado/vm-conexao.log`.
+- **Outros comandos:** `scripts/vm.sh status | exec <pasta> -- <cmd> | trazer <pasta> <caminho> | subir <nome> [--porta P] -- <cmd> | lista | log <nome> | parar <nome> | tunel <porta> | limpar [dias]`. Coisa longa vai por **`subir`**: vira uma unidade `orq-<nome>` do `systemd --user` na VM e não morre com a queda do SSH; a líder acompanha pelo `log` num `Monitor`. `ORQ_VM_LOCAL=1` força rodar aqui.
+- **Aba VM:** CPU, memória, disco e carga com a última hora, as instâncias `orq-*` (log, reiniciar, parar), os processos e as últimas execuções do executor. Lê a cada 15 s com a aba aberta; sem a aba, só se a conexão já estiver aberta (para não segurar a VM conectada). Um ponto vermelho na aba avisa VM fora do ar ou acima de 85%. Sem `vm.host`, a aba some.
+
 ### Limites de uso (missões e statusline)
 No topo aparecem a sessão de 5 h (barra e %), a semana (%) e quanto falta para renovar. Fora das missões, a Claude Code só entrega esses números ao comando da statusline, então o molde traz uma **ponte**: `statusline-ponte.js` fica na frente da sua statusline, grava os números em `~/.claude/orq-limites.json` e repassa a entrada para o seu comando de sempre, que continua desenhando a linha do terminal igual.
 
@@ -425,6 +439,7 @@ O Office pode rodar sem terminal aberto, como um app do Windows: `.claude/office
   3. **Popup do rascunho:** abre sozinho quando fica pronto (de outra tela, um aviso), com o texto formatado e rolagem: **Aprovar e gravar**, **Ajustar…** (você escreve o ajuste e a cópia refaz), **Descartar** ou **Decidir depois** (o botão vira **📝 Ver rascunho**). O rascunho pronto sobrevive a um reinício do servidor.
   4. **Gravação:** só com o Aprovar, a mesma cópia grava exatamente o rascunho, com as ferramentas que `registro.permitir` libera (modo `registro-gravar`), marca o fim com `estado.js registro` e mostra na conversa o que gravou e onde (**📝 registro**). Se não conseguir ("Não gravei: …"), o rascunho volta para aprovar de novo ou descartar.
   A cópia é apagada no fim, e o custo dela soma ao do contexto (`metricas.paraleloUsd`).
+- **📝 Registrar geral** (no topo, ao lado de **+ Nova missão**): **um registro só de todas as conversas**, em vez de ir conversa por conversa. O Office monta um dossiê (`.claude/office/registro-geral/dossie-<data>.md`, guarda os 5 últimos) com o que aconteceu em cada missão e chat desde o último registro dela (as suas mensagens e as de etapa primeiro; as do agente, das mais novas para trás, até ~30 mil caracteres por conversa), e uma **sessão nova** do Claude (não é cópia de nenhuma conversa) prepara um rascunho único: cada frente na tarefa dela e um bloco por projeto na daily. Os mesmos popups (pedido, rascunho, aprovar, ajustar, descartar). Gravado, o **Office** marca `registro.feito` em cada conversa incluída: o 📝 de cada uma passa a contar dali. Conversa com 📝 próprio em andamento fica de fora; com o geral aberto, o 📝 das conversas incluídas espera ele terminar.
 - **⛔ Bloquear**: para o fluxo que **depende de algo de fora** para seguir (decisão de alguém, acesso, credencial, outra área). Você escolhe o motivo, escreve o que falta e, se quiser, de quem depende. Também vale escrever na conversa algo como "vou ver isso e depois eu volto, fica bloqueado": a líder bloqueia sozinha (`estado.js bloquear`) e encerra o turno.
   - O contexto **sai da baia** e vai para a **área interditada** do escritório, no canto superior direito, atrás do balcão de verificação (fita zebrada amarela e preta, cone e placa de proibido): a líder fica de pé lá, com a placa ⛔. Não conta como "esperando você" nem ocupa vaga de missão. Com turno rodando, o turno é encerrado e os agentes em andamento ficam anotados para a líder relançar só eles.
   - Nos **Fluxos**, a faixa fica avermelhada, a etapa onde parou fica vermelha com ⛔, e o filtro **⛔ Bloqueados** mostra só esses.
@@ -443,7 +458,7 @@ O Office pode rodar sem terminal aberto, como um app do Windows: `.claude/office
 
 | Parâmetro | Efeito |
 |---|---|
-| `#/cards`, `#/painel`, `#/fluxos`, `#/aprendizado`, `#/biblioteca`, `#/chats` | abre a visão |
+| `#/cards`, `#/painel`, `#/fluxos`, `#/aprendizado`, `#/biblioteca`, `#/chats`, `#/vm` | abre a visão |
 | `#/cards?epico=<chave>` | Meus Cards com a folha de um épico aberta |
 | `#/chats?id=<contextoId>` · `#/chats?novo=1` | abre um chat · um chat novo |
 | `#/escritorio?andar=1` · `#/escritorio?vista=geral` | um andar · a visão geral |
@@ -505,6 +520,7 @@ O `claude` de cada turno roda **desacoplado** do Office (processo próprio, prom
 - **Turno órfão** (o servidor não volta e o turno segue): `estado.js turnos` lista e `estado.js turnos encerrar <contexto>` encerra.
 - **Fim de turno só com um resumo**: não é pergunta. A líder segue sozinha até 2 vezes seguidas; depois fica um cartão **resumo**, sem caixa de resposta. A conta zera quando você escreve.
 - **Sessão nova por etapa** (`sessao.novaPorEtapa`, experimental, desligada): quando uma etapa fecha, o turno seguinte abre uma sessão limpa em vez de reler a conversa inteira, com um texto de passagem que aponta para os arquivos do ciclo (spec, plano, tarefas, diário) e traz as etapas concluídas e as últimas decisões. Só vale a pena em ciclos longos, e o que ficou só na conversa se perde: grave as decisões antes de fechar a etapa. O custo do Office soma as sessões.
+- **Sessão nova por tamanho** (`sessao.novaPorTamanho`, em tokens; desligada): numa etapa longa a troca por etapa nunca dispara. Na virada do turno, se a última chamada da sessão leu mais que o limite (piso de 100 mil), o Office abre sessão nova **no meio da etapa**, com a mesma passagem mais o aviso de que a etapa continua e as últimas falas da conversa. Mantenha o "onde parei" em arquivo ao longo da etapa. Para o turno que cresce sozinho, os chats e o worker longo, `autoCompactWindow` (400 mil) no `.claude/settings.json` e no `skill-worker` antecipa a compactação do Claude.
   - **Conferência automática:** ao fim de cada turno de missão com a troca ligada, o Office roda, sem gastar token, a conferência da última troca (sinais de perda: passagem não entregue, etapa refeita, pergunta repetida, correção do usuário, o que estava em risco; e a economia de contexto e custo). Quando o veredito (OK, ATENÇÃO, PROBLEMA) sai ou muda, anota na conversa da missão e registra em `aprendizado/sessao-por-etapa.md`.
   - **Conferência a fundo:** `/sessao-por-etapa` confere a evidência de cada sinal e sugere o ajuste; sem gastar token, `node .claude/skills/sessao-por-etapa/conferir.js [--contexto <id>]`.
 
@@ -563,7 +579,9 @@ O **📝 Registrar** do Office usa esta skill por padrão: o rascunho mostra as 
     transcritos.js          # leitura incremental dos transcripts do Claude Code
     simulador.js            # modo --simular
     index.html, painel.js, estilo.css
-    terminal.js, fluxos.js, aprendizado.js, biblioteca.js, chats.js, meuscards.js   # visões da página
+    terminal.js, fluxos.js, aprendizado.js, biblioteca.js, chats.js, meuscards.js, vmtela.js   # visões da página
+    subida.js               # notas "para subir em prod" e o checklist marcável
+    vm.js                   # aba VM: lê a VM do executor pelo SSH
     jira.js                 # Meus Cards: Jira pela API REST, relido em segundo plano (o token fica no servidor)
     dialogo.js              # popups: confirmação e popup rico (HTML com rolagem, campo de texto)
     registro.js             # os popups do 📝 Registrar (pedido e rascunho)
@@ -579,7 +597,7 @@ specs/_nucleo/              # spec e tarefas do próprio núcleo (SDD)
 aprendizado/                # diário por repo e lições por skill
 exemplos/repo-exemplo/      # repo mínimo para o fluxo demo
 repos/                      # clones de trabalho (gitignored)
-scripts/                    # instanciar.js, atualizar-nucleo.js, modelos/
+scripts/                    # instanciar.js, atualizar-nucleo.js, modelos/, vm.sh e vm-conexao.sh (VM como executor), vm-fachada/mvn
 ```
 
 ### `orquestrador.json`
@@ -599,7 +617,11 @@ scripts/                    # instanciar.js, atualizar-nucleo.js, modelos/
   },
   "orcamento": { "maxUsdPorTurno": 2 },  // vira --max-budget-usd (opcional; sem a chave, não há teto de custo)
   "turnos": { "maxMinutos": 120 },       // duração máxima de um turno (0 = sem limite); vale mesmo com o servidor desligado
-  "sessao": { "novaPorEtapa": false },   // sessão nova do Claude a cada etapa fechada (experimental, desligado por padrão)
+  "sessao": {
+    "novaPorEtapa": false,               // sessão nova do Claude a cada etapa fechada (desligado por padrão)
+    "novaPorTamanho": 0                  // sessão nova, mesmo no meio da etapa, quando a última chamada leu mais que N tokens (ex.: 300000; piso 100 mil; 0 = desligado)
+  },
+  "vm": { "host": "minha-vm", "executor": true },  // Maven pesado numa VM por SSH (veja "VM como executor"); sem a chave, tudo roda aqui
   "gatilho": {
     "habilitado": true,
     "permissionMode": "auto",

@@ -208,7 +208,7 @@ function historico(evs, id) {
         break;
       case 'contexto.sessao': {
         const atual = h.segmentos[h.segmentos.length - 1];
-        if (ev.rotacao) h.segmentos.push({ sessao: ev.sessionId, desde: ev.ts, rotacao: true });
+        if (ev.rotacao) h.segmentos.push({ sessao: ev.sessionId, desde: ev.ts, rotacao: true, motivo: ev.motivo || 'etapa', tamanho: ev.tamanho || null });
         else if (!atual) h.segmentos.push({ sessao: ev.sessionId, desde: ev.ts, rotacao: false });
         else if (!atual.sessao) atual.sessao = ev.sessionId;
         else if (atual.sessao !== ev.sessionId) h.segmentos.push({ sessao: ev.sessionId, desde: ev.ts, rotacao: false, foraDaRegra: true });
@@ -250,7 +250,12 @@ function analisarTroca(h, i, dirProj) {
   const ant = h.segmentos[i - 1];
   const t = seg.desde;
   const fechados = fechadosAte(h, t);
-  const gatilho = fechados[fechados.length - 1] || null;
+  // troca por tamanho é no meio da etapa: nenhuma etapa fechou para dispará-la
+  const porTamanho = seg.motivo === 'tamanho';
+  const gatilho = porTamanho ? null : (fechados[fechados.length - 1] || null);
+  const ultimoStatus = new Map();
+  if (porTamanho) for (const p of h.passos) if (p.ts <= t) ultimoStatus.set(p.passo, p);
+  const emAndamento = [...ultimoStatus.values()].filter((p) => p.status === 'ACTIVE').sort((a, b) => (a.ts < b.ts ? -1 : 1)).pop() || null;
   const trNova = lerTranscricao(dirProj, seg.sessao);
   const trAntiga = lerTranscricao(dirProj, ant && ant.sessao);
   const nNova = numeros(trNova);
@@ -319,6 +324,9 @@ function analisarTroca(h, i, dirProj) {
     numero: i,
     quando: t,
     foraDaRegra: !!seg.foraDaRegra,
+    motivo: seg.motivo || 'etapa',
+    tamanho: seg.tamanho || null,
+    etapaEmAndamento: emAndamento ? emAndamento.passo : null,
     sessaoAntiga: ant ? ant.sessao : null,
     sessaoNova: seg.sessao,
     etapasFechadas: fechados.length,
@@ -344,7 +352,10 @@ function analisar(opts) {
   const loja = new E.Loja(opts.dados || undefined);
   const evs = loja.lerEventos();
   const config = E.carregarConfig();
-  const ligada = !!(config.sessao && config.sessao.novaPorEtapa);
+  const porEtapa = !!(config.sessao && config.sessao.novaPorEtapa);
+  const n = Number(config.sessao && config.sessao.novaPorTamanho) || 0;
+  const limite = n > 0 ? Math.max(100000, n) : 0; // mesmo piso do server.js (limiteTamanho)
+  const ligada = porEtapa || !!limite;
   const estado = E.projetar(evs, { fluxos: E.carregarFluxos(), config });
   const dirProj = opts.projetos || process.env.ORQ_PROJETOS || pastaProjeto(E.RAIZ);
   const missoes = [];
@@ -362,27 +373,38 @@ function analisar(opts) {
     let proxima;
     if (!ligada) proxima = 'troca desligada';
     else if (E.TERMINAIS.has(c.status)) proxima = 'missão encerrada';
-    else if (!marca) proxima = `marca de partida no próximo turno; a troca vem quando ${c.passoAtual || 'a etapa atual'} fechar`;
-    else if (marca.sessionId && c.sessionId && marca.sessionId !== c.sessionId) proxima = 'marca de outra sessão (o próximo turno regrava a marca)';
-    else if (feitas > (marca.fechadasAoAbrir || 0)) proxima = 'no próximo turno (já fechou etapa desde que a sessão abriu)';
-    else proxima = `quando ${c.passoAtual || 'a etapa atual'} fechar`;
+    else if (limite && nAtual.ultimo >= limite) proxima = `no próximo turno, por tamanho (a última chamada leu ${mil(nAtual.ultimo)}, limite ${mil(limite)})`;
+    else if (!porEtapa) proxima = `quando a sessão passar de ${mil(limite)} por chamada`;
+    else {
+      if (!marca) proxima = `marca de partida no próximo turno; a troca vem quando ${c.passoAtual || 'a etapa atual'} fechar`;
+      else if (marca.sessionId && c.sessionId && marca.sessionId !== c.sessionId) proxima = 'marca de outra sessão (o próximo turno regrava a marca)';
+      else if (feitas > (marca.fechadasAoAbrir || 0)) proxima = 'no próximo turno (já fechou etapa desde que a sessão abriu)';
+      else proxima = `quando ${c.passoAtual || 'a etapa atual'} fechar`;
+      if (limite) proxima += ` ou quando a sessão passar de ${mil(limite)} por chamada`;
+    }
     missoes.push({
       id: c.id, repo: c.repo, titulo: c.titulo || null, status: c.status, passoAtual: c.passoAtual || null,
       sessao: c.sessionId || segAtual.sessao || null, atual: nAtual, custoSessaoUsd: custoNo(h, segAtual),
       etapasFechadas: feitas, marca, proxima, trocas,
     });
   }
-  return { ligada, servidor: servidorDoOffice(), missoes, em: new Date().toISOString() };
+  return { ligada, porEtapa, limiteTamanho: limite, servidor: servidorDoOffice(), missoes, em: new Date().toISOString() };
 }
 
 /* ------------------------------------------------------------------ saída */
 
+/** De onde veio a troca, em texto: por tamanho (no meio da etapa) ou depois da etapa que fechou. */
+function deTroca(tr) {
+  if (tr.motivo === 'tamanho') return `por tamanho${tr.tamanho ? ` (${mil(tr.tamanho)} por chamada)` : ''}${tr.etapaEmAndamento ? `, no meio de ${tr.etapaEmAndamento}` : ''}`;
+  return tr.gatilho ? `depois de ${tr.gatilho.passo}` : 'sem etapa fechada antes';
+}
+
 function textoTroca(m, tr) {
   const L = [];
-  const de = tr.gatilho ? `depois de ${tr.gatilho.passo}` : 'sem etapa fechada antes';
-  L.push(`  Troca ${tr.numero} · ${quando(tr.quando)} · ${de} (${tr.etapasFechadas} etapa(s) fechada(s)) · sessão ${curta(tr.sessaoAntiga)} → ${curta(tr.sessaoNova)} · ${tr.veredito}${tr.foraDaRegra ? ' · troca fora da regra (não foi por etapa)' : ''}`);
+  L.push(`  Troca ${tr.numero} · ${quando(tr.quando)} · ${deTroca(tr)} (${tr.etapasFechadas} etapa(s) fechada(s)) · sessão ${curta(tr.sessaoAntiga)} → ${curta(tr.sessaoNova)} · ${tr.veredito}${tr.foraDaRegra ? ' · troca fora da regra (nem por etapa nem por tamanho)' : ''}`);
   L.push(`    Retomada: passagem ${tr.passagem ? 'entregue' : 'NÃO entregue'}; ${tr.leuStatus ? 'leu estado.js status' : 'não leu estado.js status'}; ${tr.leuCiclo ? 'leu specs/' : 'não leu specs/'}.`);
-  L.push(`    Gravou antes de fechar: ${tr.gravacao.resumoDoPasso ? `resumo "${cortar(tr.gravacao.resumoDoPasso, 90)}"` : 'sem resumo no passo'}; ${tr.gravacao.escritasNaSessaoAntiga == null ? 'escritas: sem dado' : `${tr.gravacao.escritasNaSessaoAntiga} escrita(s) em specs/ ou aprendizado/ na etapa`}.`);
+  if (tr.motivo === 'tamanho') L.push(`    Gravou antes de trocar: troca no meio da etapa${tr.etapaEmAndamento ? ` ${tr.etapaEmAndamento}` : ''}; a passagem levou as últimas falas da conversa (sem conferência de gravação, porque nenhuma etapa fechou).`);
+  else L.push(`    Gravou antes de fechar: ${tr.gravacao.resumoDoPasso ? `resumo "${cortar(tr.gravacao.resumoDoPasso, 90)}"` : 'sem resumo no passo'}; ${tr.gravacao.escritasNaSessaoAntiga == null ? 'escritas: sem dado' : `${tr.gravacao.escritasNaSessaoAntiga} escrita(s) em specs/ ou aprendizado/ na etapa`}.`);
   const r = tr.emRisco;
   L.push(`    Em risco: ${r.mensagensLivres} mensagem(ns) livre(s) do usuário na sessão antiga; ${r.decisoesForaDaPassagem} decisão(ões) mais antigas fora da passagem.`);
   for (const msg of r.ultimasMensagens.slice(-3)) L.push(`      - ${quando(msg.ts)}: "${cortar(msg.texto, 120)}"`);
@@ -403,7 +425,7 @@ function textoTroca(m, tr) {
 
 function texto(r) {
   const L = [];
-  L.push(`Troca de sessão por etapa: ${r.ligada ? 'LIGADA' : 'DESLIGADA'} (orquestrador.json → sessao.novaPorEtapa)`);
+  L.push(`Troca de sessão por etapa: ${r.porEtapa ? 'LIGADA' : 'DESLIGADA'} (orquestrador.json → sessao.novaPorEtapa); por tamanho: ${r.limiteTamanho ? `LIGADA, acima de ${mil(r.limiteTamanho)} por chamada` : 'DESLIGADA'} (sessao.novaPorTamanho)`);
   if (r.servidor) L.push(`Servidor do Office: pid ${r.servidor.pid}, no ar desde ${quando(r.servidor.desde)}${r.servidor.desatualizado ? '; o server.js mudou depois disso: reinicie o Office para valer a versão atual' : '; com o server.js atual'}.`);
   else L.push('Servidor do Office: não achei o processo (desligado ou fora do WSL).');
   if (!r.missoes.length) L.push('', 'Nenhuma missão aberta.');
@@ -444,7 +466,7 @@ function registrar(r) {
       const e = tr.economia;
       const sinais = tr.sinais.filter((s) => s.nivel !== 'info');
       novas.push([
-        `## ${quando(tr.quando, { ano: true, hora: false })} · ${m.repo}${m.titulo && m.titulo !== m.repo ? ` (${m.titulo})` : ''} · troca ${tr.gatilho ? `depois de ${tr.gatilho.passo}` : tr.numero}`,
+        `## ${quando(tr.quando, { ano: true, hora: false })} · ${m.repo}${m.titulo && m.titulo !== m.repo ? ` (${m.titulo})` : ''} · troca ${tr.motivo === 'tamanho' || tr.gatilho ? deTroca(tr) : tr.numero}`,
         chave,
         `- **Veredito:** ${tr.veredito} (conferido em ${hoje})`,
         `- **Troca:** sessão \`${curta(tr.sessaoAntiga)}\` → \`${curta(tr.sessaoNova)}\`, ${tr.etapasFechadas} etapa(s) fechada(s)`,

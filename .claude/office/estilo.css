@@ -914,6 +914,27 @@ body.conv-cheia #conv-cheia { border-color: var(--azul); }
 .mc-t .mc-mr { margin-left: 6px; display: inline-block; }
 @media (max-width: 460px) { .mc-clista li { grid-template-columns: 1fr auto; } .mc-t { grid-column: 1 / -1; grid-row: 2; } }
 .mc-subida { margin-top: 14px; border-top: 1px solid var(--borda); padding-top: 4px; font-size: 13px; overflow-x: auto; }
+/* checklist "para subir em prod" (subida.js): marcação salva no servidor */
+.mc-ck { border: 1px solid var(--borda); border-radius: 10px; padding: 8px 12px 10px; margin: 6px 0 12px; background: var(--painel-2); }
+.mc-ck-topo { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.mc-ck-tit { font-weight: 600; }
+.mc-ck-n { font-size: 12px; color: var(--amarelo); }
+.mc-ck-n.tudo { color: var(--verde); }
+.mc-ck-barra { height: 6px; border-radius: 999px; background: var(--borda); margin: 6px 0 4px; overflow: hidden; }
+.mc-ck-barra > span { display: block; height: 100%; background: var(--verde); transition: width .25s; }
+.mc-ck-sec { border: 1px solid var(--borda); border-radius: 8px; padding: 6px 10px; margin-top: 8px; }
+.mc-ck-sec.feito { border-color: rgba(46, 204, 113, .4); }
+.mc-ck-cab { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mc-ck-marca { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; cursor: pointer; font-weight: 600; }
+.mc-ck-marca input { width: 17px; height: 17px; accent-color: var(--verde); cursor: pointer; flex: none; }
+.mc-ck-sec.feito .mc-ck-nome { color: var(--verde); }
+.mc-ck-ver { font: inherit; font-size: 11.5px; color: var(--suave); background: none; border: 1px solid var(--borda); border-radius: 999px; padding: 0 8px; cursor: pointer; }
+.mc-ck-ver:disabled { cursor: default; border-color: transparent; }
+.mc-ck-em { font-size: 11px; color: var(--suave); white-space: nowrap; }
+.mc-ck-itens { margin: 4px 0 2px 26px; padding-left: 14px; line-height: 1.5; }
+.mc-ck-sec.feito .mc-ck-itens { color: var(--suave); }
+.mc-aviso-ck { margin: 6px 0 10px; padding: 6px 10px; border-radius: 8px; font-size: 12px; color: var(--amarelo); border: 1px solid rgba(255, 211, 77, .45); }
+.mc-subida-notas > summary { cursor: pointer; color: var(--suave); font-size: 12px; margin: 4px 0; }
 
 /* --- Meus Cards: faixa de acessos (acessos.js) e bloqueio com "o que destrava" --- */
 .mc-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; border-radius: 999px; padding: 1px 8px; border: 1px solid var(--borda); background: var(--painel-2); color: var(--suave); white-space: nowrap; }
@@ -923,3 +944,33 @@ body.conv-cheia #conv-cheia { border-color: var(--azul); }
 .mc-acessos .mc-rot { margin: 0 4px 0 0; }
 .bl-destrava { margin-top: 6px; color: #c9f2d7; font-size: 12.5px; }
 .bl-cobrar { margin-top: 6px; color: var(--amarelo); font-size: 12.5px; font-weight: 600; }
+.mc-tag.t-atencao { color: var(--amarelo); border-color: rgba(255, 211, 77, .45); }
+
+/* --- aba VM (vmtela.js): uma VM como executor do Maven pesado (scripts/vm.sh) --- */
+nav a[data-visao="vm"].vm-alerta::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 5px; border-radius: 50%; background: var(--vermelho); vertical-align: middle; }
+.vm-cartoes { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.vm-cartao { border: 1px solid var(--borda); border-radius: var(--raio); background: var(--painel-2); padding: 10px 12px 8px; }
+.vm-cartao.alerta { border-color: rgba(255, 107, 107, .6); }
+.vm-rot { font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--suave); }
+.vm-valor { font-size: 24px; font-weight: 700; margin: 2px 0; }
+.vm-det { font-size: 12px; color: var(--suave); min-height: 16px; }
+.vm-barra { height: 5px; border-radius: 999px; background: var(--borda); margin: 6px 0; overflow: hidden; }
+.vm-barra > span { display: block; height: 100%; transition: width .3s; }
+.vm-graf { width: 100%; height: 36px; display: block; }
+.vm-graf-linha { fill: none; stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+.vm-graf-area { fill: rgba(75, 183, 229, .08); }
+.vm-duas { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+.vm-tab { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.vm-tab th { text-align: left; font-weight: 600; color: var(--suave); padding: 4px 6px; border-bottom: 1px solid var(--borda); }
+.vm-tab td { padding: 5px 6px; border-bottom: 1px solid rgba(255, 255, 255, .04); }
+.vm-nome { font-family: var(--mono); }
+.vm-est.ok { color: var(--verde); } .vm-est.off { color: var(--suave); }
+.vm-acoes { white-space: nowrap; text-align: right; } .vm-acoes .btn { margin-left: 4px; }
+.vm-exec { list-style: none; margin: 6px 0 0; padding: 0; font-size: 12.5px; }
+.vm-exec li { display: flex; gap: 8px; padding: 3px 0; border-bottom: 1px solid rgba(255, 255, 255, .04); }
+.vm-exec li.vm-ex-falha { color: var(--amarelo); }
+.vm-ts { color: var(--suave); font-family: var(--mono); white-space: nowrap; }
+.vm-log { max-height: 60vh; overflow: auto; font-size: 12px; white-space: pre-wrap; }
+/* botão 💬 Abrir conversa no cartão do Meus Cards: mesmo visual do link da MR */
+button.mc-mr.mc-conv { background: none; font-family: inherit; cursor: pointer; color: var(--verde); border-color: rgba(46, 204, 113, .45); }
+button.mc-mr.mc-conv:hover { background: rgba(46, 204, 113, .12); }
