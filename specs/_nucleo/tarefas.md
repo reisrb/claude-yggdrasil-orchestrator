@@ -97,6 +97,7 @@
 | T90 | **Conexão com a VM sob demanda**: `scripts/vm-conexao.sh` (`conectar`, `vigiar-enquanto <pid>`, `desconectar`, `status`), só por chave; o `vm.sh` conecta e vigia enquanto roda; `mvn` repete na VM se o SSH cair no meio (rc 255), `exec` reconecta e avisa; a aba VM sem a aba aberta só lê com a conexão já aberta |
 | T91 | **💬 Abrir conversa no Meus Cards**: o épico com missão (repo = chave do épico ou de um card dele, ou nome do serviço; a ativa mais recente) ganha o botão no cartão e no rodapé da folha; abre a conversa na lateral, sem sair da aba |
 | T92 | **Fluxos: ramo escolhido some**: na faixa do contexto, escolhido um ramo condicional (alguma etapa dele começou, terminou, espera ou deu erro), o outro sai da faixa Núcleo v0.5.26. |
+| T93 | **Lançar missão de dentro do Office**: `.claude/office/lancar.js --repo --fluxo [--nota]` lê o token da página inicial e chama `POST /trigger` (cria o contexto e abre o primeiro turno); `estado.js contexto criar` num turno do Office (`ORQ_CONTEXTO`, sem `--origem`) desvia para ele; regra no `nucleo.md`; manifesto com o `lancar.js`. Núcleo v0.5.27. |
 
 ## Como verificar
 

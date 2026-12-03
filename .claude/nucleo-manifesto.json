@@ -45,6 +45,7 @@
     ".claude/office/subida.js",
     ".claude/office/vm.js",
     ".claude/office/vmtela.js",
+    ".claude/office/lancar.js",
     "scripts/vm.sh",
     "scripts/vm-conexao.sh",
     "scripts/vm-fachada/",

@@ -9,6 +9,7 @@
  *
  * Uso pela CLI (o orquestrador chama isso nas transições):
  *   node .claude/office/estado.js contexto criar --repo R --fluxo F [--origem terminal]
+ *     (dentro de um turno do Office, sem --origem, lança pelo Office com lancar.js: cria e abre o turno)
  *   node .claude/office/estado.js contexto renomear --contexto ID --titulo "serviço"   (aparece ao lado da chave)
  *   node .claude/office/estado.js passo --repo R --passo P --status ACTIVE|DONE|BLOCKED|ERROR [--resumo T]
  *   node .claude/office/estado.js pergunta --repo R --tipo checkpoint|duvida|escolha --texto T [--explicacao E] [--opcoes "a|b"]
@@ -1047,7 +1048,15 @@ function cli(argv) {
 
   switch (cmd) {
     case 'contexto': {
-      if (sub === 'criar') {
+      if (sub === 'criar' && process.env.ORQ_CONTEXTO && !op.origem) {
+        // dentro de um turno do Office (chat ou missão): o contexto novo é missão do Office, com turno aberto.
+        // Criado como "terminal", ninguém o conduz e ele fica "trabalhando" para sempre.
+        const args = [path.join(__dirname, 'lancar.js'), '--repo', exigir('repo'), '--fluxo', exigir('fluxo')];
+        if (op.nota) args.push('--nota', String(op.nota));
+        const r = require('child_process').spawnSync(process.execPath, args, { encoding: 'utf8', env: process.env });
+        if (r.status !== 0) throw Object.assign(new Error((r.stderr || '').trim() || 'falha ao lançar pelo Office'), { codigo: 500 });
+        process.stdout.write(r.stdout);
+      } else if (sub === 'criar') {
         const id = criarContexto(loja, { repo: exigir('repo'), fluxoId: exigir('fluxo'), origem: op.origem || 'terminal', sessionId: op.sessao });
         console.log(id);
       } else if (sub === 'status') {

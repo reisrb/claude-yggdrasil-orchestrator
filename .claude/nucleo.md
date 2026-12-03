@@ -14,6 +14,7 @@
 - **Passo desativado** (campo `desativado` no passo): decisão do usuário de não usar a etapa até ele voltar atrás. Não entra no plano nem nas tarefas (o `prontidao.js` recusa), não executa e não se marca; a etapa seguinte vem direto do que havia antes dele. Só o usuário desativa ou reativa um passo.
 - **Pelo Office**, o contexto já vem criado: o id aparece no cabeçalho `[orq] contexto=<id>` do prompt.
 - **No terminal**, crie com `node .claude/office/estado.js contexto criar --repo <repo> --fluxo <fluxo>` e guarde o id impresso.
+- **De dentro de uma conversa do Office** (chat ou missão lançando outra missão), use `node .claude/office/lancar.js --repo <repo ou CHAVE> --fluxo <fluxo> [--nota "..."]`: é o mesmo que o "+ Nova missão" (cria e já abre o primeiro turno). Fluxo por card (`alvo: jira`) leva a chave do card em `--repo`. O `estado.js contexto criar` num turno do Office já faz isso sozinho; um contexto de terminal sem sessão ficaria "trabalhando" para sempre.
 - Em toda chamada do `estado.js`, passe `--contexto <id>` (ou `--repo <repo>`).
 - Só existe um contexto ativo por repo e no máximo `maxContextos` (de `orquestrador.json`) ao mesmo tempo.
 
