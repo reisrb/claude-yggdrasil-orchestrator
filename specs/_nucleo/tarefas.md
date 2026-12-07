@@ -98,6 +98,7 @@
 | T91 | **💬 Abrir conversa no Meus Cards**: o épico com missão (repo = chave do épico ou de um card dele, ou nome do serviço; a ativa mais recente) ganha o botão no cartão e no rodapé da folha; abre a conversa na lateral, sem sair da aba |
 | T92 | **Fluxos: ramo escolhido some**: na faixa do contexto, escolhido um ramo condicional (alguma etapa dele começou, terminou, espera ou deu erro), o outro sai da faixa Núcleo v0.5.26. |
 | T93 | **Lançar missão de dentro do Office**: `.claude/office/lancar.js --repo --fluxo [--nota]` lê o token da página inicial e chama `POST /trigger` (cria o contexto e abre o primeiro turno); `estado.js contexto criar` num turno do Office (`ORQ_CONTEXTO`, sem `--origem`) desvia para ele; regra no `nucleo.md`; manifesto com o `lancar.js`. Núcleo v0.5.27. |
+| T94 | **🗂 Card na conversa e worklog card a card**: botão `card` em `.conv-acoes` (só com `repo` no formato `PROJ-123`) leva a `#/cards?epico=<chave>`; `meuscards.js` resolve card filho para o épico (`abrirPedido`), desenha a seção "Card da conversa" (`secaoCard`: campos fixos, `camposExtras` pelo nome, itens ligados, texto longo recolhível) e destaca a linha; fora dos seus cards, aviso com link do Jira. `scripts/worklog.js` (`medir`, `lancar`, `marcar`, `listar`) no manifesto. Verificado com `--simular` e DOM de teste (folha por card filho, por épico e card de fora) e instância nova pelo `instanciar.js`. Núcleo v0.5.28. |
 
 ## Como verificar
 

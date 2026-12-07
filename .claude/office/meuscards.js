@@ -90,6 +90,7 @@ export function criarMeusCards(raiz, opts = {}) {
   let epics = {}, cards = [], fases = [];
   let filtro = guardado.ler('orq.cards.filtro', 'todos');
   if (!FILTROS.some((f) => f[0] === filtro)) filtro = 'todos';
+  let cardSel = null; // card filho pedido pelo 🗂 Card da conversa: detalhe no topo da folha e destaque na lista
   let busca = '', carregando = false, cur = null, visivel = false, relogio = null, lidoAntes = -1, pedido = null;
 
   const link = (k) => {
@@ -280,8 +281,58 @@ export function criarMeusCards(raiz, opts = {}) {
   }
 
   /* ------------------------------------------------------------------ folha */
-  function abrir(id) { cur = id; preencher(); $('.mc-fundo').hidden = false; $('.mc-fechar').focus(); }
-  function fechar() { $('.mc-fundo').hidden = true; cur = null; }
+  function abrir(id, card = null) { cur = id; cardSel = card; preencher(); $('.mc-fundo').hidden = false; $('.mc-fechar').focus(); }
+  function fechar() { $('.mc-fundo').hidden = true; cur = null; cardSel = null; }
+  /** Link direto (#/cards?epico=<chave>, também o 🗂 Card da conversa): épico abre a folha dele; card filho, a do épico,
+   *  com o detalhe do card no topo e a linha dele destacada. Fora dos seus cards, avisa e dá o link do Jira. */
+  function abrirPedido(chave) {
+    const k = String(chave).toUpperCase();
+    const id = epics[k] ? k : (cards.find((c) => c.key === k) || {}).epico;
+    if (id && epics[id]) return abrir(id, id === k ? null : k);
+    aviso(`${k} não aparece aqui: a aba mostra só os épicos com cards atribuídos a você.`);
+    if (okKey(k) && dados && dados.site) { const a = link(k); a.textContent = ` Abrir ${k} no Jira ↗`; $('.mc-aviso').append(a); }
+  }
+  /** Detalhe do card pedido: o que a aba lê do Jira sobre ele. Os campos de meusCards.camposExtras entram pelo nome do
+   *  campo (texto longo vira bloco recolhível, cortado em 800 caracteres). Descrição e comentários: o link abre o Jira. */
+  function secaoCard(k, corpo) {
+    const c = cards.find((x) => x.key === k);
+    if (!c) return;
+    const x = c.extra || {};
+    const box = el('div', 'mc-sec mc-detalhe');
+    const topo = el('div', 'mc-card-topo'), t = el('span', 'mc-t', c.resumo);
+    for (const m of c.mrs || []) t.append(linkMr(m));
+    topo.append(link(c.key), t, el('span', `mc-pilula p-${grupoCard(c)}`, c.status));
+    box.append(el('div', 'mc-rot', 'Card da conversa'), topo);
+    const dl = el('dl', 'mc-dl');
+    const par = (rot, v) => { if (v == null || v === '' || (Array.isArray(v) && !v.length)) return; dl.append(el('dt', null, rot), el('dd', null, Array.isArray(v) ? v.join(', ') : String(v))); };
+    par('Tipo', c.tipo); par('Responsável', x.assignee); par('Labels', x.labels);
+    const longos = [];
+    for (const [campo, v] of Object.entries(x)) {
+      if (['assignee', 'labels', 'issuelinks'].includes(campo) || v == null || v === '') continue;
+      const txt = Array.isArray(v) ? v.filter((y) => y != null && typeof y !== 'object').join(', ') : typeof v === 'object' ? '' : String(v);
+      if (!txt) continue;
+      if (txt.length > 120) longos.push([campo, txt]); else par(campo, txt);
+    }
+    par('Atualizado', hora(c.upd));
+    box.append(dl);
+    const ligados = (x.issuelinks || []).filter((l) => l && l.chave);
+    if (ligados.length) {
+      box.append(el('div', 'mc-rot', `Itens ligados (${ligados.length})`));
+      const ul = el('ul', 'mc-clista');
+      for (const l of ligados) { const li = el('li'), kk = el('span'); kk.append(link(l.chave)); li.append(kk, el('span', 'mc-t', l.tipo), el('span', 'mc-pilula', l.status)); ul.append(li); }
+      box.append(ul);
+    }
+    for (const [rot, v] of longos) {
+      const d = el('details', 'mc-card-txt');
+      d.open = guardado.ler(`orq.cards.txt.${rot}`, true); // a folha se refaz a cada 30 s: lembra se você fechou
+      d.ontoggle = () => guardado.gravar(`orq.cards.txt.${rot}`, d.open);
+      d.append(el('summary', null, rot), el('div', 'mc-card-corpo', v));
+      if (v.length >= 790) d.append(el('small', 'mc-fase', 'Cortado em 800 caracteres: o texto inteiro está no Jira.'));
+      box.append(d);
+    }
+    if (okKey(k) && dados && dados.site) { const a = link(k); a.textContent = `Descrição e comentários: abrir ${k} no Jira ↗`; const p = el('div', 'mc-card-jira'); p.append(a); box.append(p); }
+    corpo.append(box);
+  }
   function preencher() {
     const e = epics[cur], st = statusEpico(e), fi = faseEpico(e);
     const h = $('#mc-folha-t'); h.replaceChildren();
@@ -292,13 +343,14 @@ export function criarMeusCards(raiz, opts = {}) {
     const ms = missaoDo(cur);
     if (ms) pe.prepend(botaoConversa(ms, 'btn mc-conv'));
     const corpo = $('.mc-folha-corpo'); corpo.replaceChildren();
+    if (cardSel) secaoCard(cardSel, corpo);
     for (const [rot, teste] of [['Abertos', (c) => c.cat !== 'done'], ['Concluídos', (c) => c.cat === 'done']]) {
       const lst = e.cards.filter(teste).sort((a, b) => faseCard(a) - faseCard(b) || b.upd - a.upd);
       if (!lst.length) continue;
       corpo.append(el('div', 'mc-rot', `${rot} (${lst.length})`));
       const ul = el('ul', 'mc-clista');
       for (const c of lst) {
-        const li = el('li'), k = el('span');
+        const li = el('li', c.key === cardSel ? 'sel' : null), k = el('span');
         k.append(link(c.key));
         const t = el('span', 'mc-t', c.resumo);
         for (const m of c.mrs || []) t.append(linkMr(m));
@@ -414,7 +466,7 @@ export function criarMeusCards(raiz, opts = {}) {
       carregando = false;
       bt.disabled = false; bt.textContent = 'Atualizar';
       desenhar();
-      if (pedido && epics[pedido]) abrir(pedido);
+      if (pedido && dados) abrirPedido(pedido);
       if (dados) pedido = null;
     }
   }

@@ -54,6 +54,7 @@ async function api(rota, corpo) {
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 /** Chave e serviço lado a lado (o serviço mais apagado), para cabeçalhos e listas. */
+const CHAVE_JIRA = /^[A-Z][A-Z0-9]+-\d+$/; // chave de card do Jira (PROJ-123)
 const htmlContexto = (c) => `${esc(c.repo)}${servicoDe(c) ? ` <span class="ctx-servico">${esc(servicoDe(c))}</span>` : ''}`;
 function ha(iso) {
   if (!iso) return '';
@@ -378,6 +379,7 @@ function renderizarDetalhe(state) {
   const terminal = E_TERMINAL.has(c.status);
   const reativavel = terminal && c.fluxoId !== 'chat' && c.origem !== 'terminal' && !c.noTerminal;
   const botao = (acao) => document.querySelector(`.conv-acoes [data-acao="${acao}"]`);
+  botao('card').hidden = !CHAVE_JIRA.test(String(c.repo || '').toUpperCase()); // só missão de card (PROJ-123); repo solto não tem folha
   botao('retomar').hidden = !['PAUSADO', 'PAUSADO_LIMITE', 'ERRO'].includes(c.status);
   botao('pausar').hidden = c.status !== 'TRABALHANDO' || c.noTerminal || c.origem === 'terminal' || c.fluxoId === 'chat' || (dados && dados.servidor && dados.servidor.pausar === false); // Windows sem WSL não pausa
   botao('parar').hidden = terminal;
@@ -1019,12 +1021,22 @@ alca.addEventListener('pointerdown', (e) => {
 });
 alca.addEventListener('dblclick', () => { lateralPreferida = aplicarLargura(LATERAL_PADRAO); guardado.gravar('orq.lateral.largura', LATERAL_PADRAO); });
 
+/** 🗂 Card: abre a folha do card na aba Meus Cards (a conversa continua na lateral). Card filho abre a folha do épico dele. */
+function abrirCard(c) {
+  const chave = String(c.repo).toUpperCase();
+  const alvo = `#/cards?epico=${encodeURIComponent(chave)}`;
+  definirConvCheia(false);
+  if (location.hash === alvo) meusCards.mostrar(chave); // já está na aba com a folha fechada: o hashchange não dispara
+  else location.hash = alvo;
+}
+
 document.querySelector('.conv-acoes').addEventListener('click', async (e) => {
   const b = e.target.closest('[data-acao]');
   const c = contextoSel();
   if (!b || !c) return;
   const acao = b.dataset.acao;
   try {
+    if (acao === 'card') return abrirCard(c);
     if (acao === 'atlas') { location.hash = `#/fluxos?ctx=${encodeURIComponent(c.id)}`; return; }
     if (acao === 'terminal') return abrirTerminal(c);
     if (acao === 'bloquear') return pedirBloqueio(c);

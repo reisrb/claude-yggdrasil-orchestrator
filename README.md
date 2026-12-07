@@ -310,12 +310,14 @@ Ao lado do Escritório: os cards do Jira atribuídos a você, **um cartão por �
 - **Link da MR:** as MRs do GitLab (`…/-/merge_requests/N`) e os PRs do GitHub citados nos comentários dos cards aparecem como **MR !N**: no cartão do épico, sem repetir, e em cada card da folha. O clique abre a MR. A busca também acha pela MR (`!22`). Campos a mais onde procurar: `meusCards.camposMr`.
 - **Para subir em prod:** na folha do épico, a nota `time/subida-prod/<CHAVE>.md`, que o orquestrador escreve quando um ciclo altera algo que precisa ir a produção (secret, variável, parâmetro, config de deploy, script de banco): chave, origem do valor (nunca o valor), diferença entre homologação e produção, como conferir. As notas ficam fora do git.
 - **Checklist para subir:** a nota termina com `### Checklist para subir`, dividido em seções `#### <nome>` (ex.: Credencial prod, Deploy, Validação em prod), com o que conferir embaixo em itens. Na folha, cada seção vira **uma caixa marcável** (a seção inteira, não item por item), com a barra de progresso; o cartão do épico mostra **☑ Subida prod n/total**. As marcações ficam em `time/subida-prod/<CHAVE>.checklist.json`, gravadas pelo servidor: o orquestrador pode reescrever a nota sem apagar o que você já conferiu. `#### [x] <nome>` nasce marcada (o que o ciclo já fez). Renomear uma seção zera a marcação dela.
+- **🗂 Card (na conversa):** a missão de um card (o `repo` é uma chave como `PROJ-123`) ganha o botão **🗂 Card** no cabeçalho da conversa. Ele abre a aba Meus Cards na folha do épico, e a conversa continua na lateral. Se a chave é de um card filho, a folha abre com a seção **Card da conversa** no topo (status, MRs, tipo, responsável, labels, itens ligados e os campos de `meusCards.camposExtras`; texto longo recolhível) e a linha dele destacada. Descrição e comentários: o link abre o Jira. Card que não é seu mostra um aviso com o link do Jira.
 - **💬 Abrir conversa:** o épico que tem missão no orquestrador (o `repo` da missão é a chave do épico ou de um card dele, ou o nome do serviço) mostra o botão no cartão e no rodapé da folha. Ele abre a conversa da missão **na lateral**, sem sair do Meus Cards.
 - **Acessos:** a faixa no topo mostra as conferências de [`acessos`](#acessos-por-etapa-acessos) (✔ ou ✘, com o que fazer no título) e o botão **Conferir agora**.
 - **Atualizados recentemente:** os 20 cards que mudaram por último.
 - **Sempre atualizado:** o servidor lê o Jira direto pela API REST (sem passar pelo Claude, sem gastar token de modelo) ao subir e de novo a cada `intervaloSeg` (padrão 2 min). Com a aba aberta, a tela pega a leitura nova sozinha a cada 30 s; **Atualizar** força uma leitura na hora.
 - **Etapas:** cada card cai numa etapa pelo status (ex.: "Em revisão"), pelo prefixo `[...]` do resumo (ex.: `[Triagem]`) ou pela categoria do status no Jira; o épico fica na etapa do card aberto mais atrasado. O time descreve as próprias etapas em [`meusCards.fases`](#meus-cards-meuscards); sem elas, valem A fazer, Em andamento, Em revisão e Publicação.
 - Sem configuração, a aba explica o que falta. Com `--simular`, mostra um exemplo inventado (`PROJ-xx`).
+- **Worklog card a card (opcional):** `node scripts/worklog.js lancar --contexto <id> --card <CHAVE> --etapa "<etapa>"` mede os turnos da missão desde o último lançamento (nos eventos do Office, sem gastar token) e lança o worklog no card pela REST, com o comentário "estimativa do usuário pela medição dos turnos". `--min N` usa o valor que o usuário der; `medir` e `--seco` mostram antes; não lança duas vezes o mesmo card e etapa (registro em `aprendizado/worklog-lancados.jsonl`). O time que quiser liga a prática em `time/regras.md` (ex.: "ao fechar a etapa de um card, lance o worklog e conte na conversa"); o núcleo não lança sozinho.
 
 ### Painel
 Um cartão por grupo de trabalho:
@@ -459,7 +461,7 @@ O Office pode rodar sem terminal aberto, como um app do Windows: `.claude/office
 | Parâmetro | Efeito |
 |---|---|
 | `#/cards`, `#/painel`, `#/fluxos`, `#/aprendizado`, `#/biblioteca`, `#/chats`, `#/vm` | abre a visão |
-| `#/cards?epico=<chave>` | Meus Cards com a folha de um épico aberta |
+| `#/cards?epico=<chave>` | Meus Cards com a folha de um épico aberta (com a chave de um card filho, a folha do épico dele com o card em destaque) |
 | `#/chats?id=<contextoId>` · `#/chats?novo=1` | abre um chat · um chat novo |
 | `#/escritorio?andar=1` · `#/escritorio?vista=geral` | um andar · a visão geral |
 | `#/fluxos?ctx=catalogo&passo=<fluxo>:<etapa>` | abre o detalhe de uma etapa |
@@ -597,7 +599,7 @@ specs/_nucleo/              # spec e tarefas do próprio núcleo (SDD)
 aprendizado/                # diário por repo e lições por skill
 exemplos/repo-exemplo/      # repo mínimo para o fluxo demo
 repos/                      # clones de trabalho (gitignored)
-scripts/                    # instanciar.js, atualizar-nucleo.js, modelos/, vm.sh e vm-conexao.sh (VM como executor), vm-fachada/mvn
+scripts/                    # instanciar.js, atualizar-nucleo.js, modelos/, vm.sh e vm-conexao.sh (VM como executor), vm-fachada/mvn, worklog.js
 ```
 
 ### `orquestrador.json`

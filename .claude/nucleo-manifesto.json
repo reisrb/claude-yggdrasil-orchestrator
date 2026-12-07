@@ -49,6 +49,7 @@
     "scripts/vm.sh",
     "scripts/vm-conexao.sh",
     "scripts/vm-fachada/",
+    "scripts/worklog.js",
     "NUCLEO_VERSAO"
   ],
   "mesclar": [
