@@ -235,6 +235,15 @@ async function main() {
   try {
     for await (const ch of process.stdin) bruto += ch;
     const entrada = JSON.parse(bruto || '{}');
+    // regra nova do usuário para as missões que já estão rodando: segura a primeira chamada uma vez (avisos.js);
+    // decisões do usuário já tomadas em casos parecidos: segura a pergunta uma vez (precedentes.js). Os dois deixam passar se falharem.
+    let aviso = null;
+    try { aviso = require('./avisos.js').checar(entrada); } catch { aviso = null; }
+    if (!aviso) { try { aviso = require('./precedentes.js').checar(entrada); } catch { aviso = null; } }
+    if (aviso) {
+      process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: aviso } }));
+      return;
+    }
     if (liberada()) return;
     const d = decidir(entrada);
     if (!d) return;

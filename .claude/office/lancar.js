@@ -34,18 +34,23 @@ function pedir(metodo, rota, { corpo, cabecalhos = {} } = {}) {
   });
 }
 
-async function lancar({ repo, fluxo, nota }) {
-  if (!repo || !fluxo) throw new Error('informe --repo e --fluxo');
+/** Chama uma ação do Office (POST /<nome>) como o botão faria: trigger, responder, mensagem... */
+async function acao(nome, corpo) {
   const pag = await pedir('GET', '/');
   const tok = (pag.texto.match(/name="orq-token" content="([0-9a-f]+)"/) || [])[1];
   if (!tok) throw new Error('não achei o token do Office na página inicial');
-  const r = await pedir('POST', '/trigger', { corpo: { repo, fluxoId: fluxo, ...(nota ? { nota } : {}) }, cabecalhos: { 'x-orq-token': tok, origin: `http://localhost:${porta()}` } });
+  const r = await pedir('POST', `/${nome}`, { corpo, cabecalhos: { 'x-orq-token': tok, origin: `http://localhost:${porta()}` } });
   let j = {}; try { j = JSON.parse(r.texto); } catch { /* texto puro */ }
   if (r.status !== 200) throw new Error(j.erro || j.error || r.texto || `HTTP ${r.status}`);
-  return j.contextoId;
+  return j;
 }
 
-module.exports = { lancar };
+async function lancar({ repo, fluxo, nota }) {
+  if (!repo || !fluxo) throw new Error('informe --repo e --fluxo');
+  return (await acao('trigger', { repo, fluxoId: fluxo, ...(nota ? { nota } : {}) })).contextoId;
+}
+
+module.exports = { lancar, acao };
 
 if (require.main === module) {
   const a = process.argv.slice(2), op = {};

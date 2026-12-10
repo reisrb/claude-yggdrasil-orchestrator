@@ -21,7 +21,7 @@ const guardado = {
 
 const ROTULO = { TRABALHANDO: 'trabalhando', PRECISA_DE_VOCE: 'precisa de você', PAUSADO: 'pausado', PAUSADO_LIMITE: 'pausado (limite)', ERRO: 'erro', CONCLUIDO: 'concluído', PARADO: 'parado', BLOQUEADO: 'bloqueado', EM_ESPERA: 'em espera' };
 const ORDEM = { PRECISA_DE_VOCE: 0, ERRO: 1, PAUSADO: 2, PAUSADO_LIMITE: 2, TRABALHANDO: 3, EM_ESPERA: 3.5, CONCLUIDO: 4, BLOQUEADO: 4.5, PARADO: 5 };
-const MOTIVO_BLOQUEIO = { decisao: 'decisão', acesso: 'acesso', credencial: 'credencial', area: 'outra área', outro: 'outra coisa' };
+const MOTIVO_BLOQUEIO = { decisao: 'decisão', acesso: 'acesso', credencial: 'credencial', area: 'outra área', pessoa: 'uma pessoa', outro: 'outra coisa' };
 
 let dados = null;
 let selecionado = new URLSearchParams(location.search).get('sel') || guardado.ler('orq.selecionado', null);

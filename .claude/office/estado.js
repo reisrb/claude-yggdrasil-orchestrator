@@ -18,7 +18,7 @@
  *   node .claude/office/estado.js contexto concluir --repo R [--resumo T]
  *   node .claude/office/estado.js registro --contexto ID --resumo T      (fim de um registro do botão Registrar)
  *   node .claude/office/estado.js recado --contexto ID --texto T         (conversa paralela: decisão para a líder, que recebe no próximo passo)
- *   node .claude/office/estado.js bloquear --contexto ID --motivo decisao|acesso|credencial|area|outro --texto T [--quem Q] [--destrava D]
+ *   node .claude/office/estado.js bloquear --contexto ID --motivo decisao|acesso|credencial|area|pessoa|outro --texto T [--quem Q] [--destrava D]
  *        (bloqueado por pendência externa: decisão, acesso, credencial, outra área; vai para a sala de bloqueados;
  *         --destrava: o que precisa acontecer para seguir)
  *   node .claude/office/estado.js bloqueios   (os contextos bloqueados em JSON: motivo, de quem, desde, o que destrava)
@@ -34,7 +34,7 @@ const RAIZ = process.env.ORQ_RAIZ ? path.resolve(process.env.ORQ_RAIZ) : path.re
 
 const TERMINAIS = new Set(['PARADO', 'CONCLUIDO']);
 const STATUS_CONTEXTO = ['TRABALHANDO', 'PRECISA_DE_VOCE', 'PAUSADO', 'PAUSADO_LIMITE', 'PARADO', 'CONCLUIDO', 'ERRO', 'BLOQUEADO', 'EM_ESPERA']; // EM_ESPERA: a líder terminou o turno só com um resumo (status), sem decisão: nada a responder, não conta como pendência nem alerta, e escrever nele retoma; PAUSADO: congelado pelo usuário (agentes dormindo); BLOQUEADO: aguardando pendência externa (área de bloqueados, sem baia)
-const MOTIVOS_BLOQUEIO = ['decisao', 'acesso', 'credencial', 'area', 'outro']; // area: depende de outra área ou time
+const MOTIVOS_BLOQUEIO = ['decisao', 'acesso', 'credencial', 'area', 'pessoa', 'outro']; // area: depende de outra área ou time; pessoa: espera a resposta ou a confirmação de uma pessoa
 const STATUS_PASSO = ['PENDING', 'ACTIVE', 'DONE', 'BLOCKED', 'WAITING_APPROVAL', 'ERROR'];
 const TIPOS_PERGUNTA = ['checkpoint', 'duvida', 'escolha', 'chat']; // chat: a vez do usuário num chat livre (não é decisão)
 const LIMITE_TEXTO = 4000;

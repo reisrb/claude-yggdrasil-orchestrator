@@ -1129,7 +1129,7 @@ function promptCorrecao(c, correcao, pendentes = [], interrompidos) {
   ].join('\n');
 }
 
-const ROTULO_BLOQUEIO = { decisao: 'decisão', acesso: 'acesso', credencial: 'credencial', area: 'outra área', outro: 'outra pendência' };
+const ROTULO_BLOQUEIO = { decisao: 'decisão', acesso: 'acesso', credencial: 'credencial', area: 'outra área', pessoa: 'uma pessoa', outro: 'outra pendência' };
 /** Desbloqueado: a líder confere a pendência e segue de onde parou. */
 function promptDesbloqueio(c, nota) {
   const e = c.bloqueio || {};
@@ -1141,7 +1141,7 @@ function promptDesbloqueio(c, nota) {
     ...(e.destrava ? [`O que destrava (anotado no bloqueio): ${e.destrava}. Confira isso primeiro.`] : []),
     nota ? `Mensagem do ENG:\n<<<MENSAGEM\n${nota}\nMENSAGEM>>>` : 'Ele só retomou, sem mensagem.',
     'Confira que a pendência está mesmo resolvida (o acesso funciona, o arquivo existe, a decisão está registrada; nunca leia valor de segredo) e siga de onde parou.',
-    `Se ainda faltar algo, bloqueie de novo com node .claude/office/estado.js bloquear --contexto ${c.id} --motivo decisao|acesso|credencial|area|outro --texto "<o que falta>" --quem "<área ou pessoa>" e encerre o turno.`,
+    `Se ainda faltar algo, bloqueie de novo com node .claude/office/estado.js bloquear --contexto ${c.id} --motivo decisao|acesso|credencial|area|pessoa|outro --texto "<o que falta>" --quem "<área ou pessoa>" e encerre o turno.`,
     ...((c.interrompidos || []).length ? blocoInterrompidos(c.interrompidos) : []),
   ].join('\n');
 }
@@ -2056,7 +2056,7 @@ const acoes = {
     if (!c) throw Object.assign(new Error('contexto não encontrado'), { codigo: 404 });
     if (E.TERMINAIS.has(c.status)) throw Object.assign(new Error('o contexto já terminou'), { codigo: 409 });
     if (ehChat(c)) throw Object.assign(new Error('chat não se bloqueia: salve o chat e reabra depois'), { codigo: 409 });
-    const motivo = ['decisao', 'acesso', 'credencial', 'area', 'outro'].includes(corpo.motivo) ? corpo.motivo : 'outro';
+    const motivo = ['decisao', 'acesso', 'credencial', 'area', 'pessoa', 'outro'].includes(corpo.motivo) ? corpo.motivo : 'outro';
     const t = E.cortar(texto(corpo.texto, 'texto'), 600).replace(/[.\s]+$/, '');
     const quem = typeof corpo.quem === 'string' && corpo.quem.trim() ? E.cortar(corpo.quem.trim(), 120) : null;
     // o que destrava (o que precisa acontecer para seguir); vazio limpa o que havia

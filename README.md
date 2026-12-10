@@ -62,6 +62,8 @@ O nome vem da árvore que liga os nove mundos da mitologia nórdica: um tronco c
 | **Guardrails como código** | hook `guarda.js` com `permissionDecision: deny` real, não só regra escrita |
 | **Telemetria por eventos** | `eventos.jsonl` (append) → `state.json` (projeção). Ninguém edita o estado na mão |
 | **Aprendizado com poda** | diário por repo; lições por skill reescritas pelo `/retro` (no máximo ~12, sem repetição) |
+| **Aprende com as suas respostas** | antes de perguntar, a missão procura uma decisão parecida que você já tomou (`scripts/decisoes.js`) e aplica, contando na conversa; o portão das skills e quem aprovou continuam sempre com você |
+| **Regra nova sem reiniciar** | um aviso em `.claude/office/avisos.json` chega uma vez a cada missão que já está rodando, na próxima ferramenta que ela usar |
 | **Molde e instâncias** | `/novo-orquestrador` gera um orquestrador por time; `atualizar-nucleo.js` leva melhorias às instâncias sem tocar no que é do time |
 | **Sem dependências** | Node.js puro e página sem CDN; funciona offline e atrás de proxy |
 
@@ -571,7 +573,8 @@ O **📝 Registrar** do Office usa esta skill por padrão: o rascunho mostra as 
   nucleo-manifesto.json     # o que é núcleo (substituído na atualização)
   settings.json             # defaultMode "auto" + hooks
   agents/                   # skill-worker, verificador
-  hooks/                    # guarda.js (deny), telemetria.js (eventos e atividade), recado.js (fila no meio do turno), paralelo.js (cópia só lê)
+  hooks/                    # guarda.js (deny), telemetria.js (eventos e atividade), recado.js (fila no meio do turno), paralelo.js (cópia só lê),
+                            # avisos.js (regra nova para missões em andamento), precedentes.js (decisões parecidas já tomadas)
   skills/                   # iniciar-fluxo, office, autonomia, retro, inventario-repo, demo-relatorio, tarefas
                             # (só no molde: novo-orquestrador)
   office/
@@ -778,7 +781,7 @@ node .claude/office/estado.js pergunta --contexto ID --tipo checkpoint|duvida|es
 node .claude/office/estado.js resposta --contexto ID --texto T          # no terminal: registra o que você respondeu (no turno do Office a resposta já chega registrada; repetida, não grava de novo)
 node .claude/office/estado.js worker --contexto ID --resumo T           # resumo exibido na baia
 node .claude/office/estado.js recado --contexto ID --texto T           # conversa paralela: decisão para a líder (chega no próximo passo dela)
-node .claude/office/estado.js bloquear --contexto ID --motivo decisao|acesso|credencial|area|outro --texto T [--quem Q]   # pendência de fora: área interditada
+node .claude/office/estado.js bloquear --contexto ID --motivo decisao|acesso|credencial|area|pessoa|outro --texto T [--quem Q]   # pendência de fora: área interditada
 node .claude/office/estado.js contexto concluir --contexto ID [--resumo T]
 node .claude/office/estado.js status | placar | projetar | autoteste
 node .claude/office/estado.js turnos                                    # lista os turnos do Claude soltos do servidor (rodando ou terminados)
