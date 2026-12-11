@@ -63,6 +63,7 @@ O nome vem da árvore que liga os nove mundos da mitologia nórdica: um tronco c
 | **Telemetria por eventos** | `eventos.jsonl` (append) → `state.json` (projeção). Ninguém edita o estado na mão |
 | **Aprendizado com poda** | diário por repo; lições por skill reescritas pelo `/retro` (no máximo ~12, sem repetição) |
 | **Aprende com as suas respostas** | antes de perguntar, a missão procura uma decisão parecida que você já tomou (`scripts/decisoes.js`) e aplica, contando na conversa; o portão das skills e quem aprovou continuam sempre com você |
+| **Volta sozinho depois do limite** | serviço sem token (`scripts/retomar-limite.js`) que retoma as missões paradas por limite de uso assim que ele renova, e volta sozinho se cair; no topo, o estado do crédito da conta |
 | **Regra nova sem reiniciar** | um aviso em `.claude/office/avisos.json` chega uma vez a cada missão que já está rodando, na próxima ferramenta que ela usar |
 | **Molde e instâncias** | `/novo-orquestrador` gera um orquestrador por time; `atualizar-nucleo.js` leva melhorias às instâncias sem tocar no que é do time |
 | **Sem dependências** | Node.js puro e página sem CDN; funciona offline e atrás de proxy |
@@ -397,6 +398,17 @@ Para ligar, em `~/.claude/settings.json`:
 ```
 Sem `-- <comando>`, a ponte imprime um resumo curto (`5h 43% · semana 19%`). Ela nunca derruba a statusline: se algo falhar, o seu comando roda normalmente. Enquanto uma missão roda, o Office não depende da ponte: cada turno `claude -p` traz no stream um `rate_limit_event` com o uso das duas janelas, e o servidor atualiza a barra na hora. Vale o número mais recente das duas fontes (passe o mouse na barra para ver de onde veio). Sem missão rodando e sem sessão interativa aberta, os números param; quando ficam antigos, a barra mostra há quanto tempo.
 
+**Crédito:** quando a conta tem crédito (uso além do plano), a janela de 5 h em 100% não para as missões: as chamadas seguem pelo crédito até o teto. O topo mostra "crédito disponível", "em uso" ou "esgotado" e quando renova, lido do mesmo `rate_limit_event` (e, logo depois de o servidor subir, do último aviso gravado nos `runs/*/stream.jsonl`). O valor gasto não vem no stream; só o `/usage` do Claude Code mostra.
+
+### Retomada sozinha depois do limite
+Quando o limite acaba (sem crédito), a missão para com `PAUSADO_LIMITE` (ou `ERRO` com a mensagem de limite). O `scripts/retomar-limite.js` traz de volta, sem gastar token: a cada minuto lê o `state.json`, a hora da renovação escrita na mensagem e o `~/.claude/orq-limites.json` da ponte, e chama o **Retomar** do Office (por `lancar.js → acao`) 90 s depois da renovação, um contexto a cada 20 s. Não mexe em bloqueado, em pergunta esperando você, em contexto do terminal nem no erro de turno longo. Se a retomada falhar, tenta de novo em 30 min; com o Office fora do ar, espera ele voltar.
+```bash
+node scripts/retomar-limite.js instalar     # serviço do systemd do usuário (Linux/WSL), Restart=always: volta sozinho se cair
+node scripts/retomar-limite.js status       # o que está parado por limite e quando volta
+node scripts/retomar-limite.js desinstalar
+```
+O serviço se chama `orq-retomar-<pasta>` (um por instância); para subir junto com a máquina, sem login, `loginctl enable-linger $USER`. Sem systemd (Windows nativo), rode `node scripts/retomar-limite.js vigiar` pelo Agendador de Tarefas, ao fazer logon. Registro em `aprendizado/retomar-limite.log`; desligar sem parar o serviço: `"retomarLimite": false` no `orquestrador.json`.
+
 Atenção: uma sessão aberta numa pasta que tem o próprio `.claude/settings.json` com `statusLine` usa a statusline **dessa pasta**, não a do usuário; ponha a ponte lá também. Se a ponte não conseguir gravar, o motivo vai para `orq-ponte-erro.txt` na pasta temporária.
 
 ### App do Windows (bandeja)
@@ -602,7 +614,7 @@ specs/_nucleo/              # spec e tarefas do próprio núcleo (SDD)
 aprendizado/                # diário por repo e lições por skill
 exemplos/repo-exemplo/      # repo mínimo para o fluxo demo
 repos/                      # clones de trabalho (gitignored)
-scripts/                    # instanciar.js, atualizar-nucleo.js, modelos/, vm.sh e vm-conexao.sh (VM como executor), vm-fachada/mvn, worklog.js
+scripts/                    # instanciar.js, atualizar-nucleo.js, modelos/, vm.sh e vm-conexao.sh (VM como executor), vm-fachada/mvn, worklog.js, retomar-limite.js
 ```
 
 ### `orquestrador.json`
@@ -906,6 +918,7 @@ O orquestrador roda direto no Windows, com o Node e o Claude Code do Windows. O 
 - Os sprites são feitos em código, com cara de 16-bit simples. Dá para trocar por um pacote de arte CC0 sem mexer na lógica.
 - O escritório cresce até 8 andares (2 fileiras no térreo e 4 em cada andar de cima). Uma baia tem até 11 lugares; agentes além disso ficam em pé no corredor da baia.
 - Sem missão rodando, os limites de uso no topo dependem da ponte da statusline e de uma sessão interativa do Claude Code aberta.
+- O valor gasto do crédito não aparece no Office: nem o stream das missões nem a statusline o trazem (só o `/usage`).
 
 **Próximos passos**
 - Modo passeio: um avatar seu andando pelo WASD, que abre a conversa ao chegar perto de um herói.

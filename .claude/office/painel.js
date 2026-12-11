@@ -1304,6 +1304,13 @@ function renderizarLimites(l) {
   box.innerHTML = `<span class="lim-item">5h ${barra}<b style="color:${cor(pc)}">${pc == null ? '–' : `${pc}%`}</b></span>`
     + `<span class="lim-item">semana <b style="color:${cor(pw)}">${pw == null ? '–' : `${pw}%`}</b></span>`
     + (c.renova ? `<span class="lim-item">⏳ ${tempo(c.renova)}</span>` : '')
+    + (l.credito ? (() => {
+      // crédito: quando a janela bate 100%, as chamadas seguem pelo crédito (uso além do plano) até o teto do mês
+      const k = l.credito, livre = k.status === 'allowed' || k.status === 'allowed_warning';
+      const rot = !livre ? 'esgotado' : k.emUso ? 'em uso' : 'disponível', corK = !livre ? '#ff6b6b' : k.emUso ? '#ffd34d' : '#2ecc71';
+      const valor = k.gasto != null && k.teto ? ` ${k.moeda ? `${k.moeda} ` : ''}${Number(k.gasto).toLocaleString('pt-BR', { minimumFractionDigits: 2 })} / ${Number(k.teto).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}` : '';
+      return `<span class="lim-item" title="Crédito ${rot}${k.renova ? ` · renova ${new Date(k.renova).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}` : ''}${k.motivo ? ` · ${k.motivo}` : ''}. O valor gasto só aparece no /usage do Claude Code.">crédito <b style="color:${corK}">${rot}</b>${valor}</span>`;
+    })() : '')
     + (idadeMin > 15 ? `<span class="lim-velho">· de ${idadeMin} min atrás</span>` : '');
   box.classList.toggle('velho', idadeMin > 15);
   box.title = `Sessão de 5 h: ${pc ?? '–'}% (renova ${c.renova ? new Date(c.renova).toLocaleString('pt-BR') : '–'}) · semana: ${pw ?? '–'}% (renova ${w.renova ? new Date(w.renova).toLocaleString('pt-BR') : '–'}) · atualizado ${new Date(l.atualizadoEm).toLocaleTimeString('pt-BR')}${l.fonte === 'missao' ? ' pela missão' : l.fonte === 'statusline' ? ' pela statusline' : ''}`;

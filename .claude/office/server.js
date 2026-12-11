@@ -395,7 +395,36 @@ function anotarLimitesDoStream(info) {
   // utilization vem de 0 a 1; arredonda em décimos para 0.07 virar 7 (e não 7.000000000000001)
   const norm = (x) => (x && x.utilization != null ? { pct: Math.round(Number(x.utilization) * 1000) / 10, renova: quandoLimite(x.resetsAt) } : null);
   const cincoHoras = norm(w.five_hour), semana = norm(w.seven_day);
-  if (cincoHoras || semana) limitesDoStream = { atualizadoEm: new Date().toISOString(), cincoHoras, semana, fonte: 'missao' };
+  // crédito (uso além do plano): o stream diz se está liberado, se está em uso e quando renova; o valor gasto não vem aqui
+  const credito = info.overageStatus ? { status: info.overageStatus, emUso: !!(info.isUsingOverage || info.overageInUse), renova: quandoLimite(info.overageResetsAt), motivo: info.overageDisabledReason || null, atualizadoEm: new Date().toISOString() } : (limitesDoStream && limitesDoStream.credito) || null;
+  if (cincoHoras || semana) limitesDoStream = { atualizadoEm: new Date().toISOString(), cincoHoras, semana, fonte: 'missao', credito };
+}
+// logo depois de subir, antes de qualquer chamada: o crédito vem do último aviso gravado nos streams das missões
+let creditoGuardado = { em: 0, valor: null };
+function creditoDosStreams() {
+  if (Date.now() - creditoGuardado.em < 5 * 60 * 1000) return creditoGuardado.valor;
+  creditoGuardado.em = Date.now();
+  let melhor = null;
+  try {
+    const dir = path.join(__dirname, 'runs');
+    const arqs = fs.readdirSync(dir).map((d) => path.join(dir, d, 'stream.jsonl')).filter((f) => fs.existsSync(f))
+      .map((f) => ({ f, m: fs.statSync(f).mtimeMs })).sort((a, b) => b.m - a.m).slice(0, 12);
+    for (const { f } of arqs) {
+      let fd = null;
+      try {
+        fd = fs.openSync(f, 'r');
+        const tam = fs.fstatSync(fd).size, n = Math.min(tam, 1024 * 1024), buf = Buffer.alloc(n);
+        fs.readSync(fd, buf, 0, n, tam - n);
+        const linhas = buf.toString('utf8').split('\n').filter((l) => l.includes('"rate_limit_event"') && l.includes('overageStatus'));
+        if (!linhas.length) continue;
+        const ult = JSON.parse(linhas[linhas.length - 1]), i = ult.rate_limit_info || {};
+        const em = ult.written_at || new Date(fs.statSync(f).mtimeMs).toISOString();
+        if (!melhor || Date.parse(em) > Date.parse(melhor.atualizadoEm)) melhor = { status: i.overageStatus, emUso: !!(i.isUsingOverage || i.overageInUse), renova: quandoLimite(i.overageResetsAt), motivo: i.overageDisabledReason || null, atualizadoEm: em };
+      } catch { /* linha cortada: ignora */ } finally { if (fd != null) fs.closeSync(fd); }
+    }
+  } catch { /* sem runs ainda */ }
+  creditoGuardado.valor = melhor;
+  return melhor;
 }
 async function lerLimites() {
   let doArquivo = null;
@@ -405,7 +434,7 @@ async function lerLimites() {
     doArquivo = { atualizadoEm: j.ts, cincoHoras: norm(j.rate_limits && j.rate_limits.five_hour), semana: norm(j.rate_limits && j.rate_limits.seven_day), fonte: 'statusline' };
   } catch { /* sem ponte ainda: fica só o que veio das missões */ }
   const [novo, velho] = [doArquivo, limitesDoStream].filter(Boolean).sort((a, b) => (Date.parse(b.atualizadoEm) || 0) - (Date.parse(a.atualizadoEm) || 0));
-  cache.limites = novo ? { ...novo, cincoHoras: novo.cincoHoras || (velho && velho.cincoHoras) || null, semana: novo.semana || (velho && velho.semana) || null } : null;
+  cache.limites = novo ? { ...novo, cincoHoras: novo.cincoHoras || (velho && velho.cincoHoras) || null, semana: novo.semana || (velho && velho.semana) || null, credito: (limitesDoStream && limitesDoStream.credito) || creditoDosStreams() } : null;
 }
 
 /* aprendizado: lições por skill (formato do /retro) + diário por repo + execuções e placar */
@@ -1413,7 +1442,7 @@ function acompanharTurno(c, meta, filhoReal, opcoes = {}) {
     if (!atual) return;
     const textoFinal = (r && (r.result || r.subtype)) || '';
     const tudo = `${textoFinal}\n${turno.stderr}`;
-    if (r && r.is_error && /usage limit|rate.?limit|hit your limit|\b429\b/i.test(tudo)) {
+    if (r && r.is_error && /usage limit|rate.?limit|hit your (?:[a-z]+ )*limit|spend limit|\b429\b/i.test(tudo)) {
       loja.registrar({ tipo: 'contexto.status', contexto: id, status: 'PAUSADO_LIMITE', motivo: 'limite de uso atingido', interrompidos: agentesRodando(id) });
     } else if (!r || r.is_error || codigo !== 0) {
       const passouDoLimite = codigo === 124 || (!r && meta.limiteSeg > 0 && Date.now() - meta.inicio >= meta.limiteSeg * 1000);

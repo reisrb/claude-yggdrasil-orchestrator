@@ -51,6 +51,7 @@
     "scripts/vm-fachada/",
     "scripts/worklog.js",
     "scripts/decisoes.js",
+    "scripts/retomar-limite.js",
     "NUCLEO_VERSAO"
   ],
   "mesclar": [

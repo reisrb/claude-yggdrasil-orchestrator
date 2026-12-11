@@ -24,3 +24,7 @@ scripts/.respostas-*.json
 
 # anotações pessoais da skill /tarefas (destino arquivo)
 anotacoes/
+
+# retomada depois do limite de uso (memória e registro do vigia)
+.claude/office/retomar-limite.json
+aprendizado/retomar-limite.log
