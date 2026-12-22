@@ -63,7 +63,7 @@ O nome vem da árvore que liga os nove mundos da mitologia nórdica: um tronco c
 | **Telemetria por eventos** | `eventos.jsonl` (append) → `state.json` (projeção). Ninguém edita o estado na mão |
 | **Aprendizado com poda** | diário por repo; lições por skill reescritas pelo `/retro` (no máximo ~12, sem repetição) |
 | **Aprende com as suas respostas** | antes de perguntar, a missão procura uma decisão parecida que você já tomou (`scripts/decisoes.js`) e aplica, contando na conversa; o portão das skills e quem aprovou continuam sempre com você |
-| **Volta sozinho depois do limite** | serviço sem token (`scripts/retomar-limite.js`) que retoma as missões paradas por limite de uso assim que ele renova, e volta sozinho se cair; no topo, o estado do crédito da conta |
+| **Volta sozinho depois do limite** | serviço sem token (`scripts/retomar-limite.js`) que retoma as missões paradas por limite de uso assim que ele renova, e volta sozinho se cair; empurra a missão parada sem pergunta e não deixa o turno encerrar com worker rodando; no topo, o estado do crédito da conta |
 | **Regra nova sem reiniciar** | um aviso em `.claude/office/avisos.json` chega uma vez a cada missão que já está rodando, na próxima ferramenta que ela usar |
 | **Molde e instâncias** | `/novo-orquestrador` gera um orquestrador por time; `atualizar-nucleo.js` leva melhorias às instâncias sem tocar no que é do time |
 | **Sem dependências** | Node.js puro e página sem CDN; funciona offline e atrás de proxy |
@@ -401,13 +401,17 @@ Sem `-- <comando>`, a ponte imprime um resumo curto (`5h 43% · semana 19%`). El
 **Crédito:** quando a conta tem crédito (uso além do plano), a janela de 5 h em 100% não para as missões: as chamadas seguem pelo crédito até o teto. O topo mostra "crédito disponível", "em uso" ou "esgotado" e quando renova, lido do mesmo `rate_limit_event` (e, logo depois de o servidor subir, do último aviso gravado nos `runs/*/stream.jsonl`). O valor gasto não vem no stream; só o `/usage` do Claude Code mostra.
 
 ### Retomada sozinha depois do limite
-Quando o limite acaba (sem crédito), a missão para com `PAUSADO_LIMITE` (ou `ERRO` com a mensagem de limite). O `scripts/retomar-limite.js` traz de volta, sem gastar token: a cada minuto lê o `state.json`, a hora da renovação escrita na mensagem e o `~/.claude/orq-limites.json` da ponte, e chama o **Retomar** do Office (por `lancar.js → acao`) 90 s depois da renovação, um contexto a cada 20 s. Não mexe em bloqueado, em pergunta esperando você, em contexto do terminal nem no erro de turno longo. Se a retomada falhar, tenta de novo em 30 min; com o Office fora do ar, espera ele voltar.
+Quando o limite acaba (sem crédito), a missão para com `PAUSADO_LIMITE` (ou `ERRO` com a mensagem de limite). O `scripts/retomar-limite.js` traz de volta, sem gastar token: a cada minuto lê o `state.json`, a hora da renovação escrita na mensagem e o `~/.claude/orq-limites.json` da ponte, e chama o **Retomar** do Office (por `lancar.js → acao`) 90 s depois da renovação, um contexto a cada 20 s. Não mexe em bloqueado, em pergunta esperando você nem em contexto do terminal. Se a retomada falhar, tenta de novo em 30 min; com o Office fora do ar, espera ele voltar.
 ```bash
 node scripts/retomar-limite.js instalar     # serviço do systemd do usuário (Linux/WSL), Restart=always: volta sozinho se cair
 node scripts/retomar-limite.js status       # o que está parado por limite e quando volta
 node scripts/retomar-limite.js desinstalar
 ```
 O serviço se chama `orq-retomar-<pasta>` (um por instância); para subir junto com a máquina, sem login, `loginctl enable-linger $USER`. Sem systemd (Windows nativo), rode `node scripts/retomar-limite.js vigiar` pelo Agendador de Tarefas, ao fazer logon. Registro em `aprendizado/retomar-limite.log`; desligar sem parar o serviço: `"retomarLimite": false` no `orquestrador.json`.
+
+**Nunca parado sem decisão.** O mesmo vigia cuida da missão que parou sem pergunta, bloqueio nem conclusão: a que ficou em `EM_ESPERA` (a líder encerrou só com um resumo) recebe, depois de 3 min, uma mensagem `[vigia do <nome>]` para seguir; a que caiu em `ERRO` que não é de limite (turno que passou do tempo, servidor que reiniciou no meio, falha do `claude`) é retomada. No máximo 3 vezes por missão a cada 2 h, 10 min entre uma e outra; depois fica com você. Não mexe em pausa feita por você, teto de custo, bloqueio, pergunta nem contexto do terminal. O `status` mostra as duas listas. Desligar só esta parte: `"vigia": { "retomarParadas": false }`.
+
+**Worker não morre no fim do turno.** Quando o turno do `claude -p` acaba, o Claude encerra junto o que a líder deixou em segundo plano (worker com `run_in_background`, Bash em segundo plano, Monitor). O gancho Stop `.claude/hooks/nao-parar.js` lê a saída do turno (`runs/<ctx>/turno.out`) e, se há tarefa iniciada sem aviso de fim, não deixa a líder encerrar: devolve a lista e um laço que espera o fim de cada uma. Até 40 vezes ou 4 h por turno; só nos turnos do Office; qualquer erro deixa encerrar. Desligar: `"vigia": { "naoParar": false }`.
 
 Atenção: uma sessão aberta numa pasta que tem o próprio `.claude/settings.json` com `statusLine` usa a statusline **dessa pasta**, não a do usuário; ponha a ponte lá também. Se a ponte não conseguir gravar, o motivo vai para `orq-ponte-erro.txt` na pasta temporária.
 
@@ -635,6 +639,7 @@ scripts/                    # instanciar.js, atualizar-nucleo.js, modelos/, vm.s
   },
   "orcamento": { "maxUsdPorTurno": 2 },  // vira --max-budget-usd (opcional; sem a chave, não há teto de custo)
   "turnos": { "maxMinutos": 120 },       // duração máxima de um turno (0 = sem limite); vale mesmo com o servidor desligado
+  "vigia": { "retomarParadas": true, "naoParar": true },  // missão parada sem decisão: empurrão ou retomada pelo vigia, e o turno não encerra com worker rodando (false desliga cada um)
   "sessao": {
     "novaPorEtapa": false,               // sessão nova do Claude a cada etapa fechada (desligado por padrão)
     "novaPorTamanho": 0                  // sessão nova, mesmo no meio da etapa, quando a última chamada leu mais que N tokens (ex.: 300000; piso 100 mil; 0 = desligado)

@@ -17,6 +17,12 @@
  * Sem systemd (Windows nativo): rode `vigiar` pelo Agendador de Tarefas, ao fazer logon.
  * Desligar sem parar o serviço: orquestrador.json → "retomarLimite": false.
  * Registro: aprendizado/retomar-limite.log.
+ *
+ * Paradas sem decisão: missão EM_ESPERA (a líder encerrou só com um resumo) recebe um empurrão para seguir;
+ * missão em ERRO que não é de limite (turno que passou do tempo, servidor que reiniciou no meio, falha do claude)
+ * é retomada. Espera 3 min antes, no máximo 3 vezes por missão a cada 2 h, 10 min entre uma e outra; nunca mexe em
+ * pausa feita por você, teto de custo, bloqueio, pergunta, contexto do terminal. Desligar só esta parte:
+ * orquestrador.json → "vigia": { "retomarParadas": false }.
  */
 'use strict';
 const fs = require('fs');
@@ -94,6 +100,75 @@ function esgotadoAte() {
   return ate;
 }
 
+// ---- paradas sem decisão do usuário
+const ESPERA_MS = 3 * 60 * 1000;
+const ENTRE_ACOES_MS = 10 * 60 * 1000;
+const JANELA_MS = 2 * 3600 * 1000;
+const MAX_NA_JANELA = 3;
+const NAO_RETOMAR = /pausado por você|contexto pausado|teto de US\$|or[cç]amento/i;
+const nomeOrq = () => lerJson(path.join(RAIZ, 'orquestrador.json'), {}).nome || 'orquestrador';
+const empurrao = () => `[vigia do ${nomeOrq()}] Esta missão ficou parada sem pergunta, bloqueio nem conclusão. Confira o que estava em andamento: se um worker ou um acompanhamento parou quando o turno anterior acabou, relance a partir do que está salvo (relatório, checklist, estado da skill), sem refazer o que já terminou, e acompanhe no turno até o fim, sem encerrar com trabalho em segundo plano. Se há trabalho que não depende do usuário, siga. Se depende de alguém de fora, bloqueie (estado.js bloquear). Se precisa de uma decisão real dele, pergunte. Se acabou, conclua.`;
+
+function paradasLigadas() {
+  const o = lerJson(path.join(RAIZ, 'orquestrador.json'), {});
+  return !(o.vigia && o.vigia.retomarParadas === false);
+}
+
+/** 'espera' (empurrão) ou 'erro' (retomar), ou null se não é caso do vigia. */
+function tipoParada(c) {
+  if (c.noTerminal || c.origem === 'terminal' || parouPorLimite(c)) return null;
+  if (c.status === 'EM_ESPERA') return 'espera';
+  if (c.status === 'ERRO' && !NAO_RETOMAR.test(String(c.motivo || ''))) return 'erro';
+  return null;
+}
+
+function planoParadas(memoria) {
+  const mem = memoria.paradas || {};
+  return contextos().map((c) => ({ c, tipo: tipoParada(c) })).filter((x) => x.tipo).map(({ c, tipo }) => {
+    const desde = Date.parse(c.atualizadoEm) || agora();
+    const acoes = ((mem[c.id] || {}).acoes || []).filter((t) => agora() - Date.parse(t) < JANELA_MS);
+    let volta = desde + ESPERA_MS;
+    if (acoes.length) volta = Math.max(volta, Date.parse(acoes[acoes.length - 1]) + ENTRE_ACOES_MS);
+    const esgotado = acoes.length >= MAX_NA_JANELA;
+    if (esgotado) volta = Date.parse(acoes[0]) + JANELA_MS;
+    return { c, tipo, desde, acoes, volta, esgotado, pronto: !esgotado && agora() >= volta };
+  }).sort((a, b) => a.volta - b.volta);
+}
+
+async function passadaParadas(memoria, { seco = false } = {}) {
+  memoria.paradas = memoria.paradas || {};
+  const itens = planoParadas(memoria);
+  let acao = null;
+  let feitas = 0;
+  for (const x of itens) {
+    const m = memoria.paradas[x.c.id] || { acoes: [] };
+    if (x.esgotado) {
+      if (!m.avisouEsgotado) { log(`${x.c.id} parou ${MAX_NA_JANELA} vezes em 2 h; deixo para o usuário até ${hora(x.volta)}`); m.avisouEsgotado = true; memoria.paradas[x.c.id] = m; }
+      continue;
+    }
+    if (!x.pronto) continue;
+    if (seco) { log(`[seco] ${x.tipo === 'espera' ? 'empurraria' : 'retomaria'} ${x.c.id} (${x.c.status}: ${String(x.c.motivo || '').slice(0, 80)})`); continue; }
+    if (!acao) ({ acao } = require(path.join(RAIZ, '.claude', 'office', 'lancar.js')));
+    if (feitas++ > 0) await new Promise((r) => setTimeout(r, ENTRE_RETOMADAS_MS));
+    m.acoes = [...x.acoes, new Date().toISOString()];
+    m.avisouEsgotado = false;
+    memoria.paradas[x.c.id] = m;
+    try {
+      if (x.tipo === 'espera') await acao('mensagem', { contextoId: x.c.id, texto: empurrao() });
+      else await acao('retomar', { contextoId: x.c.id });
+      log(`${x.tipo === 'espera' ? 'empurrei' : 'retomei'} ${x.c.id} (${x.c.status} desde ${hora(x.desde)}${x.c.motivo ? `: ${String(x.c.motivo).slice(0, 80)}` : ''})`);
+    } catch (e) {
+      log(`não consegui ${x.tipo === 'espera' ? 'empurrar' : 'retomar'} ${x.c.id}: ${e.message}`);
+      if (/fora do ar|não respondeu|token do Office/.test(e.message)) break;
+    }
+  }
+  for (const id of Object.keys(memoria.paradas)) {
+    const a = memoria.paradas[id].acoes || [];
+    if (!a.length || agora() - Date.parse(a[a.length - 1]) > 24 * 3600 * 1000) delete memoria.paradas[id];
+  }
+  return itens;
+}
+
 /** Último aviso de limite que as missões receberam (stream dos turnos): diz se o crédito está liberado. */
 function credito() {
   const runs = path.join(RAIZ, '.claude', 'office', 'runs');
@@ -161,6 +236,7 @@ async function passada({ seco = false } = {}) {
   const parados = new Set(itens.map((x) => x.c.id));
   for (const id of Object.keys(memoria.ctx)) if (!parados.has(id) && agora() - Date.parse(memoria.ctx[id].ultima || 0) > 24 * 3600 * 1000) delete memoria.ctx[id];
   memoria.esperando = itens.filter((x) => !x.pronto).map((x) => ({ id: x.c.id, volta: new Date(x.volta).toISOString(), fonte: x.fonte }));
+  if (paradasLigadas()) { try { await passadaParadas(memoria, { seco }); } catch (e) { log(`erro nas paradas (sigo): ${e.message}`); } }
   if (!seco) { try { fs.writeFileSync(ARQ_MEMORIA, JSON.stringify(memoria, null, 1)); } catch { /* segue */ } }
   return itens;
 }
@@ -185,8 +261,11 @@ function status() {
   const k = credito();
   console.log(`Crédito (último aviso das missões, ${k ? hora(k.ts) : '–'}): ${!k ? 'sem leitura' : !/^allowed/.test(k.status) ? `ESGOTADO (${k.status})` : k.emUso ? 'liberado e em uso' : 'liberado'}${k && k.renova ? ` · renova ${new Date(k.renova).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}` : ''}`);
   const itens = plano({ ctx: memoria.ctx || {} });
-  if (!itens.length) { console.log('Nada parado por limite.'); return; }
+  if (!itens.length) console.log('Nada parado por limite.');
   for (const x of itens) console.log(`- ${x.c.id} · ${x.c.status} · volta ${x.pronto ? 'na próxima passada' : `às ${hora(x.volta)}`} (${x.fonte})`);
+  const par = planoParadas(memoria);
+  console.log(`Paradas sem decisão (${paradasLigadas() ? 'vigia ligado' : 'DESLIGADO em orquestrador.json'}): ${par.length ? '' : 'nenhuma'}`);
+  for (const x of par) console.log(`- ${x.c.id} · ${x.c.status} · ${x.esgotado ? `parou ${MAX_NA_JANELA}x em 2 h, fica com você até ${hora(x.volta)}` : `${x.tipo === 'espera' ? 'empurrão' : 'retomada'} ${x.pronto ? 'na próxima passada' : `às ${hora(x.volta)}`}`}${x.acoes.length ? ` (${x.acoes.length} nas últimas 2 h)` : ''}`);
 }
 
 const nomeServico = () => `orq-retomar-${path.basename(RAIZ).toLowerCase().replace(/[^a-z0-9-]+/g, '-')}`;
@@ -256,4 +335,4 @@ if (require.main === module) {
   } else status();
 }
 
-module.exports = { parouPorLimite, horaDaMensagem, plano };
+module.exports = { parouPorLimite, horaDaMensagem, plano, tipoParada, planoParadas };
