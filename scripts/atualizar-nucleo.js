@@ -30,9 +30,12 @@ function mesclarSettings(molde, inst) {
   for (const [evento, grupos] of Object.entries(molde.hooks || {})) {
     const atuais = out.hooks[evento] || (out.hooks[evento] = []);
     for (const g of grupos) {
-      const cmds = (g.hooks || []).map((h) => h.command);
-      const existe = atuais.some((a) => (a.matcher || '') === (g.matcher || '') && cmds.every((c) => (a.hooks || []).some((h) => h.command === c)));
-      if (!existe) atuais.push(g);
+      // grupo do mesmo matcher já existe: entra só o gancho que falta (senão o grupo inteiro duplicaria os que já estão)
+      const mesmos = atuais.filter((a) => (a.matcher || '') === (g.matcher || ''));
+      if (!mesmos.length) { atuais.push(JSON.parse(JSON.stringify(g))); continue; }
+      for (const h of g.hooks || []) {
+        if (!mesmos.some((a) => (a.hooks || []).some((x) => x.command === h.command))) (mesmos[0].hooks || (mesmos[0].hooks = [])).push({ ...h });
+      }
     }
   }
   return out;
