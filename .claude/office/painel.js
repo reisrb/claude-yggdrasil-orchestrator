@@ -55,7 +55,15 @@ async function api(rota, corpo) {
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 /** Chave e serviço lado a lado (o serviço mais apagado), para cabeçalhos e listas. */
 const CHAVE_JIRA = /^[A-Z][A-Z0-9]+-\d+$/; // chave de card do Jira (PROJ-123)
-const htmlContexto = (c) => `${esc(c.repo)}${servicoDe(c) ? ` <span class="ctx-servico">${esc(servicoDe(c))}</span>` : ''}`;
+/** Projeto acoplado (RF8) da missão: o do fluxo ou o dono do alvo. */
+function projetoDaMissao(c) {
+  const cat = (typeof dados !== 'undefined' && dados && dados.catalogo) || {};
+  if (c.fluxoId === 'chat') return null;
+  const doFluxo = ((cat.fluxos || []).find((f) => f.id === c.fluxoId) || {}).projeto;
+  return (cat.projetos || []).find((p) => (doFluxo ? p.id === doFluxo : p.repos.includes(c.repo) || (p.semCodigo && p.id === c.repo))) || null;
+}
+const htmlProjeto = (c) => { const p = projetoDaMissao(c); return p ? ` <span class="ctx-servico">[${esc(p.nome)}]</span>` : ''; };
+const htmlContexto = (c) => `${esc(c.repo)}${servicoDe(c) ? ` <span class="ctx-servico">${esc(servicoDe(c))}</span>` : ''}${htmlProjeto(c)}`;
 function ha(iso) {
   if (!iso) return '';
   const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
@@ -1161,6 +1169,18 @@ $('#modal-fechar').addEventListener('click', fecharModal);
 $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') fecharModal(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') fecharModal(); });
 
+const nomeProjeto = (id) => ((dados.catalogo.projetos || []).find((p) => p.id === id) || {}).nome || id;
+/** Opções de alvo do "+ Nova missão": repos e projetos sem código, só os do projeto quando o fluxo é de um. */
+function opcoesDeAlvo(catalogo, fluxo, ocupados) {
+  const projetos = catalogo.projetos || [];
+  const alvos = [
+    ...catalogo.repos.map((r) => ({ v: r, p: projetos.find((p) => p.repos.includes(r)) })),
+    ...projetos.filter((p) => p.semCodigo).map((p) => ({ v: p.id, p })),
+  ].filter((a) => !fluxo || !fluxo.projeto || (a.p && a.p.id === fluxo.projeto));
+  const outro = fluxo && fluxo.projeto ? '' : '<option value="__livre">✎ Outro: caminho de uma pasta ou texto livre</option>';
+  return alvos.map((a) => `<option value="${esc(a.v)}"${ocupados.has(a.v) ? ' disabled' : ''}>${esc(a.p ? `${a.p.nome}: ${a.v}` : a.v)}${ocupados.has(a.v) ? ' (ocupado)' : ''}</option>`).join('') + outro || '<option value="">nenhum alvo para este fluxo</option>';
+}
+
 function abrirMissoes(fluxoPre) {
   if (!dados) return;
   if (typeof fluxoPre !== 'string') fluxoPre = null;
@@ -1169,21 +1189,34 @@ function abrirMissoes(fluxoPre) {
   const ocupados = new Set(ativos.map((c) => c.repo));
   const lotado = ativos.length >= state.maxContextos;
   const lug = (dados.tema.lugares && dados.tema.lugares.missoes) || 'Quadro de missões';
+  if (!fluxoPre) fluxoPre = (catalogo.fluxos.find((f) => f.alvo === 'livre') || {}).id || null; // o de texto livre já vem escolhido
   const corpo = modal(lug, `
     ${!config.gatilho && !dados.servidor.simulado ? '<p class="amarelo">O gatilho está desligado em orquestrador.json (gatilho.habilitado).</p>' : ''}
     ${lotado ? `<p class="amarelo">Todas as ${state.maxContextos} baias estão ocupadas (maxContextos). Conclua ou pare um contexto antes.</p>` : ''}
-    <div class="fluxos">${catalogo.fluxos.map((f, i) => `<button type="button" class="fluxo${(fluxoPre ? f.id === fluxoPre : i === 0) ? ' sel' : ''}" data-fluxo="${esc(f.id)}"><b>${esc(f.missao)}</b><small>${esc(f.descricao || f.nome)}</small><br><small>${f.passos.length} passo(s): ${esc(f.passos.map((p) => p.nome || p.id).join(' → '))}</small></button>`).join('') || '<p>Nenhum fluxo em time/fluxos/.</p>'}</div>
-    <div class="campo" id="m-campo-repo"><label for="m-repo">Repositório (em repos/)</label>
-      <select id="m-repo">${catalogo.repos.map((r) => `<option value="${esc(r)}"${ocupados.has(r) ? ' disabled' : ''}>${esc(r)}${ocupados.has(r) ? ' (ocupado)' : ''}</option>`).join('') || '<option value="">nenhum repo em repos/</option>'}</select></div>
-    <div class="campo" id="m-campo-card" hidden><label for="m-card">Chave do ticket (card ou épico)</label>
-      <input id="m-card" type="text" placeholder="ex.: PROJ-123" autocomplete="off" style="background:#0e1019;border:1px solid var(--borda);border-radius:8px;padding:8px 10px"></div>
-    <div class="campo"><label for="m-nota">Nota para o agente (opcional)</label><textarea id="m-nota" rows="3" maxlength="2000" placeholder="Contexto extra, cuidado especial, ticket…"></textarea></div>
+    <div class="fluxos">${catalogo.fluxos.map((f, i) => `<button type="button" class="fluxo${(fluxoPre ? f.id === fluxoPre : i === 0) ? ' sel' : ''}" data-fluxo="${esc(f.id)}"><b>${esc(f.missao)}</b>${f.projeto ? ` <small>[${esc(nomeProjeto(f.projeto))}]</small>` : ''}<small>${esc(f.descricao || f.nome)}</small><br><small>${f.passos.length} passo(s): ${esc(f.passos.map((p) => p.nome || p.id).join(' → '))}</small></button>`).join('') || '<p>Nenhum fluxo em time/fluxos/.</p>'}</div>
+    <div class="campo" id="m-campo-repo"><label for="m-repo">Repositório ou projeto</label>
+      <select id="m-repo"></select></div>
+    <div class="campo" id="m-campo-card" hidden><label for="m-card">Chave do ticket, caminho de uma pasta ou texto livre</label>
+      <input id="m-card" type="text" placeholder="ex.: PROJ-123, C:\\projetos\\site ou o que é para fazer" autocomplete="off" style="background:#0e1019;border:1px solid var(--borda);border-radius:8px;padding:8px 10px"></div>
+    <div class="campo" id="m-campo-livre" hidden><label for="m-livre">O que é para fazer</label>
+      <textarea id="m-livre" rows="4" maxlength="2000" placeholder="Escreva o que é para fazer. Se for numa pasta, ponha o caminho dela na primeira linha."></textarea></div>
+    <div class="campo" id="m-campo-nota"><label for="m-nota">Nota para o agente (opcional)</label><textarea id="m-nota" rows="3" maxlength="2000" placeholder="Contexto extra, cuidado especial, ticket…"></textarea></div>
     <div class="linha-acoes"><button type="button" class="btn" id="m-cancelar">Cancelar</button><button type="button" class="btn primario" id="m-convocar"${lotado ? ' disabled' : ''}>Convocar</button></div>`);
+  const soTexto = () => { const s = corpo.querySelector('.fluxo.sel'); return Boolean(s && (catalogo.fluxos.find((x) => x.id === s.dataset.fluxo) || {}).alvo === 'livre'); };
+  const mostrarLivre = () => {
+    const so = soTexto(); // fluxo de texto livre: uma caixa só, sem lista de repo nem nota
+    corpo.querySelector('#m-campo-repo').hidden = so || !corpo.querySelector('#m-campo-card').hidden;
+    corpo.querySelector('#m-campo-nota').hidden = so;
+    corpo.querySelector('#m-campo-livre').hidden = !so && (corpo.querySelector('#m-campo-repo').hidden || corpo.querySelector('#m-repo').value !== '__livre');
+  };
+  corpo.querySelector('#m-repo').addEventListener('change', mostrarLivre);
   const ajustarAlvo = () => {
     const sel = corpo.querySelector('.fluxo.sel');
     const f = sel && catalogo.fluxos.find((x) => x.id === sel.dataset.fluxo);
     const jira = !!(f && f.alvo === 'jira');
     corpo.querySelector('#m-campo-repo').hidden = jira;
+    corpo.querySelector('#m-repo').innerHTML = opcoesDeAlvo(catalogo, f, ocupados);
+    mostrarLivre();
     corpo.querySelector('#m-campo-card').hidden = !jira;
   };
   corpo.querySelector('.fluxos').addEventListener('click', (e) => {
@@ -1195,11 +1228,15 @@ function abrirMissoes(fluxoPre) {
   corpo.querySelector('#m-cancelar').addEventListener('click', fecharModal);
   corpo.querySelector('#m-convocar').addEventListener('click', async () => {
     const fluxoId = corpo.querySelector('.fluxo.sel') && corpo.querySelector('.fluxo.sel').dataset.fluxo;
-    const repo = corpo.querySelector('#m-campo-card').hidden ? corpo.querySelector('#m-repo').value : corpo.querySelector('#m-card').value.trim().toUpperCase();
+    const card = !corpo.querySelector('#m-campo-card').hidden;
+    const digitado = corpo.querySelector(card ? '#m-card' : '#m-livre').value.trim();
+    const ehLivre = card ? !CHAVE_JIRA.test(digitado.toUpperCase()) : soTexto() || corpo.querySelector('#m-repo').value === '__livre';
+    const repo = ehLivre ? '' : card ? digitado.toUpperCase() : corpo.querySelector('#m-repo').value;
+    const livre = ehLivre ? digitado : '';
     const nota = corpo.querySelector('#m-nota').value.trim();
     try {
-      const r = await api('/trigger', { fluxoId, repo, nota: nota || undefined });
-      fecharModal(); toast(`Missão criada para ${repo}.`); selecionar(r.contextoId); atualizarJa();
+      const r = await api('/trigger', { fluxoId, repo, livre: livre || undefined, nota: nota || undefined });
+      fecharModal(); toast(`Missão criada para ${repo || livre}.`); selecionar(r.contextoId); atualizarJa();
     } catch (e) { toast(e.message, true); }
   });
 }

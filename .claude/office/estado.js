@@ -28,6 +28,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const P = require('./projetos.js');
 
 const OFFICE = __dirname;
 const RAIZ = process.env.ORQ_RAIZ ? path.resolve(process.env.ORQ_RAIZ) : path.resolve(OFFICE, '..', '..');
@@ -91,6 +92,7 @@ function carregarConfig(raiz = RAIZ) {
       novaPorEtapa: process.env.ORQ_SESSAO_NOVA ? process.env.ORQ_SESSAO_NOVA === '1' : Boolean(cfg.sessao && cfg.sessao.novaPorEtapa), // sessão nova do Claude a cada etapa fechada (economia de token); desligado por padrão
       novaPorTamanho: Number.isFinite(cfg.sessao && cfg.sessao.novaPorTamanho) && cfg.sessao.novaPorTamanho > 0 ? cfg.sessao.novaPorTamanho : 0, // sessão nova quando a última chamada passa de N tokens (0 = desligado; piso de 100 mil no server.js)
     },
+    app: cfg.app && typeof cfg.app === 'object' ? cfg.app : {},
     registro: cfg.registro && typeof cfg.registro === 'object' ? cfg.registro : {}, // anotação do 📝 Registrar (veja o README)
     meusCards: cfg.meusCards && typeof cfg.meusCards === 'object' ? cfg.meusCards : {}, // aba Meus Cards: Jira direto pela API (veja jira.js)
     vm: cfg.vm && typeof cfg.vm === 'object' ? cfg.vm : {}, // VM como executor do Maven pesado (scripts/vm.sh) e aba VM
@@ -106,7 +108,7 @@ function carregarFluxos(raiz = RAIZ) {
     const fl = lerJson(path.join(dir, f), null);
     if (fl && fl.id && Array.isArray(fl.passos)) fluxos[fl.id] = fl;
   }
-  return fluxos;
+  return P.juntarFluxos(raiz, fluxos);
 }
 
 /**
@@ -655,6 +657,8 @@ function criarContexto(loja, { repo, fluxoId, origem = 'terminal', sessionId, ra
   const erro = (codigo, msg) => Object.assign(new Error(msg), { codigo });
   if (!repo) throw erro(400, 'informe --repo');
   if (!fluxoId || !fluxos[fluxoId]) throw erro(400, `fluxo desconhecido: ${fluxoId || '(vazio)'} — veja time/fluxos/`);
+  const recusa = P.recusaAlvo(P.carregarProjetos(raiz), fluxos[fluxoId], repo);
+  if (recusa) throw erro(400, recusa);
   const ativos = contextosAtivos(loja, { fluxos, config });
   if (ativos.some((c) => c.repo === repo)) throw erro(409, `já existe um contexto ativo para o repo ${repo}`);
   // chat livre tem limite próprio (maxChats) e não ocupa vaga de missão (maxContextos)
@@ -759,6 +763,21 @@ function autoteste() {
   codigo = null;
   try { criarContexto(loja, { repo: 'r3', fluxoId: 'demo', raiz: raizFalsa }); } catch (err) { codigo = err.codigo; }
   checar(codigo === 409, 'CA2.2: estourar maxContextos deveria dar 409');
+
+  // projetos acopláveis (RF8): fluxo de projeto só no alvo dele; id repetido não sobrescreve
+  const escrever = (rel, obj) => { const a = path.join(raizFalsa, rel); fs.mkdirSync(path.dirname(a), { recursive: true }); fs.writeFileSync(a, JSON.stringify(obj)); };
+  escrever('projetos/p1/projeto.json', { repos: ['rp'], semCodigo: true });
+  escrever('projetos/p2/projeto.json', { repos: ['rp', 'rq'] });
+  escrever('projetos/p1/fluxos/a.json', { id: 'so-p1', passos: [] });
+  escrever('projetos/p1/fluxos/b.json', { id: 'demo', passos: [] });
+  const comProjetos = carregarFluxos(raizFalsa);
+  checar(comProjetos['so-p1'].projeto === 'p1' && comProjetos.demo.passos.length === 2, 'CA8.2: fluxo de projeto marcado e id repetido ignorado');
+  const projetos = P.carregarProjetos(raizFalsa);
+  checar(projetos.find((p) => p.id === 'p2').repos.join() === 'rq', 'CA8.3: repo fica em um projeto só');
+  checar(!P.recusaAlvo(projetos, comProjetos['so-p1'], 'rp') && !P.recusaAlvo(projetos, comProjetos['so-p1'], 'p1'), 'CA8.5: repo do projeto e o próprio projeto são alvos válidos');
+  codigo = null;
+  try { criarContexto(loja, { repo: 'rq', fluxoId: 'so-p1', raiz: raizFalsa }); } catch (err) { codigo = err.codigo; }
+  checar(codigo === 400, 'CA8.2: fluxo de um projeto em repo de outro deveria dar 400');
 
   // resposta, conclusão e liberação de baia
   loja.registrar({ tipo: 'pergunta.responder', contexto: 'c1', texto: 'Aprovar', por: 'office' });

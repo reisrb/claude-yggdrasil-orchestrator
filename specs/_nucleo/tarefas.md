@@ -111,3 +111,12 @@
 - `node .claude/hooks/guarda.js --autoteste`
 - `node .claude/hooks/paralelo.js --autoteste` (conversa paralela e as duas fases do registro)
 - `node .claude/office/server.js --simular`; depois `curl` nas rotas e captura de tela do navegador
+
+## v0.6.0 — Projetos acopláveis (RF8), aprovado
+
+- [x] **P1** `estado.js`: ler `projetos/`, juntar os fluxos, validar alvo × fluxo (CA8.2, CA8.3, CA8.5). Verificar: `estado.js autoteste`.
+- [x] **P2** `scripts/projeto.js novo|listar` e skill `/novo-projeto`, no manifesto do núcleo (CA8.1, CA8.8). Verificar: criar, repetir e `atualizar-nucleo.js --dry-run`.
+- [ ] **P3** `server.js`, `lancar.js`, `/iniciar-fluxo` e agentes: contexto, regras e `--add-dir` do projeto; alvo sem código (CA8.4, CA8.5). Verificar: `server.js --simular` e uma missão real em projeto de teste.
+- [x] **P4** `guarda.js`, `acessos.js`, `prontidao.js`: skills protegidas e fluxos de projeto (CA8.2, CA8.6). Verificar: autotestes dos três.
+- [x] **P5** Office: projeto na missão e filtro em "+ Nova missão" (CA8.7). Verificar: `--simular` no navegador.
+- [ ] **P6** README, `NUCLEO_VERSAO`, e gerar a instância pessoal com `/novo-orquestrador`. Verificar: autotestes na instância.

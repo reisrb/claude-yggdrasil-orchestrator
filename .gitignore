@@ -28,3 +28,6 @@ anotacoes/
 # retomada depois do limite de uso (memória e registro do vigia)
 .claude/office/retomar-limite.json
 aprendizado/retomar-limite.log
+
+# alvos livres das missões (pasta ou texto)
+.claude/office/alvos.json

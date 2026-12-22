@@ -17,7 +17,7 @@ Você é um **skill-worker**. Executa um único passo e devolve um relatório cu
 2. Se existir, leia `aprendizado/skills/<skill>.md` (lições de ciclos anteriores) e aplique.
 3. Leia a tarefa `Tn` e os critérios que ela atende na `spec.md`.
 4. Execute **só** esse passo:
-   - código só dentro de `repos/<repo>`;
+   - código só dentro de `repos/<repo>` (projeto sem código: arquivos em `projetos/<id>/trabalho/`);
    - artefatos (relatórios, evidências) na pasta do ciclo.
 5. A cada marco relevante, atualize o resumo que aparece no Office:
    `node .claude/office/estado.js worker --contexto <id> --resumo "o que estou fazendo"`.

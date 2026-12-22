@@ -167,6 +167,7 @@ class Office : ApplicationContext
     static readonly string NOME_RUN = Marca.Nome + "Office";    // valor no registro (Aplicativos de inicialização)
 
     readonly string extras;
+    readonly bool olho;                 // orquestrador.json → app.icone = "olho"
     readonly int porta, portaSim;
     readonly ServidorOffice principal, simulacao;
     readonly NotifyIcon icone;
@@ -184,6 +185,7 @@ class Office : ApplicationContext
     public Office(string raiz, int porta, string[] args)
     {
         this.porta = porta;
+        olho = IconeOlho(raiz);
         portaSim = porta + 10;
         extras = string.Join(" ", args); // --porta N, --simular
         string pasta = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), NOME_RUN);
@@ -372,8 +374,20 @@ class Office : ApplicationContext
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Color.Transparent);
             var losango = new[] { new Point(8, 1), new Point(15, 8), new Point(8, 15), new Point(1, 8) };
-            using (var b = new SolidBrush(cor)) g.FillPolygon(b, losango);
-            using (var p = new Pen(Color.FromArgb(70, 50, 10))) g.DrawPolygon(p, losango);
+            using (var b = new SolidBrush(cor))
+            using (var p = new Pen(Color.FromArgb(70, 50, 10)))
+            {
+                if (!olho) { g.FillPolygon(b, losango); g.DrawPolygon(p, losango); }
+                else using (var amendoa = new GraphicsPath())
+                {
+                    amendoa.AddBezier(0, 8, 4, 1, 12, 1, 15, 8);
+                    amendoa.AddBezier(15, 8, 12, 15, 4, 15, 0, 8);
+                    g.FillPath(b, amendoa);
+                    g.DrawPath(p, amendoa);
+                    using (var pupila = new SolidBrush(Color.FromArgb(27, 20, 8))) g.FillEllipse(pupila, 5, 5, 6, 6);
+                    g.FillEllipse(Brushes.White, 8, 6, 2, 2);
+                }
+            }
         }
         pronto = Icon.FromHandle(bmp.GetHicon());
         icones[cor.ToArgb()] = pronto;
@@ -453,6 +467,12 @@ class Office : ApplicationContext
     }
 
     /// <summary>Porta do --porta, senão a de orquestrador.json, senão 4321.</summary>
+    static bool IconeOlho(string raiz)
+    {
+        try { return Regex.IsMatch(File.ReadAllText(Path.Combine(raiz, "orquestrador.json")), "\"icone\"\\s*:\\s*\"olho\""); }
+        catch { return false; }
+    }
+
     public static int LerPorta(string raiz, string[] args)
     {
         int p;

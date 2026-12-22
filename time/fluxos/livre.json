@@ -1,0 +1,10 @@
+{
+  "id": "livre",
+  "alvo": "livre",
+  "nome": "Realizar tarefa",
+  "missao": "Realizar tarefa",
+  "descricao": "Escreva em texto corrido o que é para fazer. Um passo, com spec, plano e verificação.",
+  "passos": [
+    { "id": "fazer", "nome": "Fazer", "skill": "tarefa-livre", "papel": "Artesão", "depende": [] }
+  ]
+}

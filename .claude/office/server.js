@@ -18,6 +18,8 @@ const readline = require('readline');
 const { spawn, execFile, execFileSync } = require('child_process');
 const os = require('os');
 const E = require('./estado.js');
+const P = require('./projetos.js');
+const L = require('./alvo-livre.js');
 const WINDOWS = process.platform === 'win32'; // Windows sem WSL: sem ps, sem SIGSTOP/SIGCONT, claude pode ser .cmd
 
 /**
@@ -210,6 +212,7 @@ function catalogoHash() {
   return cache.catalogoHashValor;
 }
 function montarCatalogo() {
+  const projetos = P.carregarProjetos(RAIZ);
   const origemTime = (E.lerJson(path.join(RAIZ, 'time', 'skills-origem.json'), {}).skills) || [];
   const doTime = new Set(origemTime.map((s) => (typeof s === 'string' ? s : s.nome)));
   const skills = [];
@@ -254,8 +257,8 @@ function montarCatalogo() {
   else {
     try { repos = fs.readdirSync(path.join(RAIZ, 'repos'), { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('.')).map((d) => d.name); } catch { /* sem repos */ }
   }
-  const fl = Object.values(fluxos()).filter((f) => !f.oculto).map((f) => ({ id: f.id, nome: f.nome, missao: f.missao || f.nome, descricao: f.descricao || '', alvo: f.alvo || 'repo', passos: f.passos }));
-  return { skills, agents, fluxos: fl, repos };
+  const fl = Object.values(fluxos()).filter((f) => !f.oculto).map((f) => ({ id: f.id, nome: f.nome, missao: f.missao || f.nome, descricao: f.descricao || '', alvo: f.alvo || 'repo', projeto: f.projeto || null, passos: f.passos }));
+  return { skills, agents, fluxos: fl, repos, projetos: projetos.map((p) => ({ id: p.id, nome: p.nome, repos: p.repos, semCodigo: p.semCodigo })) };
 }
 
 function mesclar(a, b) {
@@ -529,7 +532,7 @@ async function lerAtividadeDosHooks() {
 }
 
 /* recarga em background: nada disso roda no caminho de uma requisição */
-const ESTATICOS = ['index.html', 'painel.js', 'chats.js', 'dialogo.js', 'registro.js', 'fluxos.js', 'aprendizado.js', 'biblioteca.js', 'meuscards.js', 'vmtela.js', 'terminal.js', 'markdown.js', 'imagens.js', 'favicon.svg', 'estilo.css', 'escritorio/motor.js', 'escritorio/cena.js', 'escritorio/mapa.js', 'escritorio/sprites.js'];
+const ESTATICOS = ['index.html', 'painel.js', 'chats.js', 'dialogo.js', 'registro.js', 'fluxos.js', 'aprendizado.js', 'biblioteca.js', 'meuscards.js', 'vmtela.js', 'terminal.js', 'markdown.js', 'imagens.js', 'favicon.svg', 'favicon-olho.svg', 'estilo.css', 'escritorio/motor.js', 'escritorio/cena.js', 'escritorio/mapa.js', 'escritorio/sprites.js'];
 async function recarregarEstaticos() {
   for (const rel of ESTATICOS) {
     const abs = path.join(OFFICE, rel);
@@ -1092,6 +1095,11 @@ function envVm() {
   if (v.executor !== true || !v.host) return {};
   return { PATH: `${path.join(RAIZ, 'scripts', 'vm-fachada')}${path.delimiter}${process.env.PATH || ''}`, ORQ_VM_HOST: v.host };
 }
+/** Projeto da missão (RF8), ou null. Chat livre não tem projeto. */
+function projetoDaMissao(c) {
+  return c && c.fluxoId !== E.FLUXO_CHAT ? P.projetoDe(P.carregarProjetos(RAIZ), fluxos()[c.fluxoId], c.repo) : null;
+}
+
 function flagsTurno(c) {
   const cfg = config();
   const pad = padraoModelo();
@@ -1106,6 +1114,10 @@ function flagsTurno(c) {
   // skills instaladas na workspace repos/ (repos/.claude/skills): só o --add-dir faz o Claude carregá-las
   const reposDir = path.join(RAIZ, 'repos');
   if (fs.existsSync(path.join(reposDir, '.claude', 'skills'))) out.push('--add-dir', reposDir);
+  const livre = c && L.de(RAIZ, c.id); // pasta informada ao criar a missão (RF9)
+  if (livre && livre.caminho && fs.existsSync(livre.caminho)) out.push('--add-dir', livre.caminho);
+  const comSkills = P.pastaComSkills(projetoDaMissao(c)); // skills só deste projeto
+  if (comSkills) out.push('--add-dir', comSkills);
   if (Array.isArray(g.disallowedTools) && g.disallowedTools.length) out.push('--disallowedTools', ...g.disallowedTools);
   return out;
 }
@@ -1697,6 +1709,10 @@ function iniciarTurno(c0, texto0, primeiro0, auto = false) {
   absorverRecados(c.id); // recado que acabou de chegar vai junto neste turno
   const recados = blocoRecadosGuardados(c.id);
   if (recados) texto = `${recados}\n${texto}`;
+  const projeto = primeiro ? projetoDaMissao(c) : null; // sessão nova: diz de que projeto é
+  if (projeto) texto = `${texto}\n\n${P.blocoDoProjeto(projeto, c.repo)}`;
+  const alvoLivre = primeiro ? L.de(RAIZ, c.id) : null;
+  if (alvoLivre) texto = `${texto}\n\n${L.bloco(alvoLivre, c.repo)}`;
   const flags = flagsTurno(c);
   const argv = [...flags.slice(0, 1), ...(primeiro ? ['--session-id', c.sessionId] : ['--resume', c.sessionId]), ...flags.slice(1)];
   limparFilaDoTurno(c.id); // o que ficou de um turno anterior não vale para este
@@ -1780,7 +1796,8 @@ function lerCorpo(req, max = 64 * 1024) {
 
 function servirEstatico(req, res, rota) {
   const rel = rota === '/' ? 'index.html' : decodeURIComponent(rota.slice(1));
-  const item = ESTATICOS.includes(rel) && cache.estaticos.get(rel);
+  const arquivo = rel === 'favicon.svg' && (config().app || {}).icone === 'olho' ? 'favicon-olho.svg' : rel;
+  const item = ESTATICOS.includes(rel) && cache.estaticos.get(arquivo);
   if (!item) return falha(res, 404, 'não encontrado');
   enviar(res, 200, item.dados, TIPOS_MIME[path.extname(rel)] || 'application/octet-stream');
 }
@@ -1862,16 +1879,22 @@ const acoes = {
     if (!SIMULAR && cfg.gatilho && cfg.gatilho.habilitado === false) throw Object.assign(new Error('gatilho desligado em orquestrador.json (gatilho.habilitado)'), { codigo: 403 });
     const cat = catalogo();
     const fluxoId = texto(corpo.fluxoId, 'fluxoId', 80);
-    const repo = texto(corpo.repo, 'repo', 120);
+    const livre = corpo.livre ? L.resolver(texto(corpo.livre, 'livre', 2000), [...cat.repos, ...cat.projetos.map((p) => p.id)]) : null;
+    const repo = livre ? livre.repo : texto(corpo.repo, 'repo', 120);
     const fl = cat.fluxos.find((f) => f.id === fluxoId);
     if (!fl) throw Object.assign(new Error(fluxoId === E.FLUXO_CHAT ? 'chat livre se abre pelo botão Novo chat' : `fluxo desconhecido: ${fluxoId}`), { codigo: 400 });
-    if (fl.alvo === 'jira') {
+    if (livre) { /* pasta ou texto: não precisa existir em repos/ nem ser card */ }
+    else if (fl.alvo === 'jira') {
       if (!/^[A-Z][A-Z0-9]+-\d+$/.test(repo)) throw Object.assign(new Error(`este fluxo é por card do Jira: informe a chave (ex.: PROJ-123), não ${repo}`), { codigo: 400 });
-    } else if (!cat.repos.includes(repo)) throw Object.assign(new Error(`repo fora da lista (precisa existir em repos/): ${repo}`), { codigo: 400 });
+    } else if (!cat.repos.includes(repo) && !cat.projetos.some((p) => p.semCodigo && p.id === repo)) throw Object.assign(new Error(`repo fora da lista (precisa existir em repos/): ${repo}`), { codigo: 400 });
     const nota = corpo.nota ? texto(corpo.nota, 'nota', 2000) : '';
     const sessionId = crypto.randomUUID();
     const id = E.criarContexto(loja, { repo, fluxoId, origem: SIMULAR ? 'simulacao' : 'office', sessionId, fluxos: fluxos(), config: cfg });
     if (nota) loja.anotarConversa(id, { quem: 'voce', texto: nota });
+    if (livre) {
+      L.guardar(RAIZ, id, { caminho: livre.caminho, texto: livre.texto });
+      loja.registrar({ tipo: 'contexto.renomear', contexto: id, titulo: livre.titulo });
+    }
     const c = contexto(id);
     if (SIMULAR) sim.iniciar(c, fluxos()[fluxoId], corpo.cenas || ['guarda']);
     else iniciarTurno(c, promptInicial(c, nota), true);

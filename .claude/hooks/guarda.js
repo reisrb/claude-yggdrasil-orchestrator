@@ -52,6 +52,16 @@ function skillsDoTime() {
   } catch { return []; }
 }
 
+/** RF8: skill listada em projetos/<id>/skills-origem.json não se edita. */
+function skillDoProjeto(rel) {
+  const m = rel.match(/^projetos\/([^/]+)\/\.claude\/skills\/([^/]+)\//);
+  if (!m) return null;
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(RAIZ, 'projetos', m[1], 'skills-origem.json'), 'utf8'));
+    return (j.skills || []).some((s) => (typeof s === 'string' ? s : s.nome) === m[2]) ? m[2] : null;
+  } catch { return null; }
+}
+
 /** Pastas das skills do time instaladas fora de .claude/skills (plugins e QA): ninguém edita, só o APRENDIZADO.md que a própria skill escreve. */
 function protegidas() {
   try {
@@ -146,6 +156,8 @@ function decidir(entrada) {
     if (pasta && !prot.liberados.has(path.basename(abs))) {
       return { motivo: 'skill do time (plugin ou QA) não se edita; anote o atrito em aprendizado/skills/<skill>.md ou leve ao time pelo MR de aprendizado da própria skill', alvo: abs };
     }
+    const doProjeto = skillDoProjeto(rel);
+    if (doProjeto) return { motivo: `a skill "${doProjeto}" do projeto não se edita; anote o atrito em aprendizado/skills/${doProjeto}.md`, alvo: rel };
     const m = rel.match(/^\.claude\/skills\/([^/]+)\//);
     if (m && skillsDoTime().includes(m[1])) {
       return { motivo: `a skill "${m[1]}" é do time e não se edita; anote o atrito em aprendizado/skills/${m[1]}.md`, alvo: rel };

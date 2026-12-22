@@ -45,9 +45,9 @@ async function acao(nome, corpo) {
   return j;
 }
 
-async function lancar({ repo, fluxo, nota }) {
-  if (!repo || !fluxo) throw new Error('informe --repo e --fluxo');
-  return (await acao('trigger', { repo, fluxoId: fluxo, ...(nota ? { nota } : {}) })).contextoId;
+async function lancar({ repo, livre, fluxo, nota }) {
+  if (!(repo || livre) || !fluxo) throw new Error('informe --fluxo e --repo (ou --livre "caminho ou texto")');
+  return (await acao('trigger', { repo, ...(livre ? { livre } : {}), fluxoId: fluxo, ...(nota ? { nota } : {}) })).contextoId;
 }
 
 module.exports = { lancar, acao };

@@ -871,6 +871,14 @@ Escuta só em `127.0.0.1` e `::1`. As rotas `POST` exigem o header `X-Orq-Token`
 
 ---
 
+## Projetos acopláveis
+
+Uma instância pode atender vários projetos, com ou sem código: `/novo-projeto`, ou
+
+    node scripts/projeto.js novo <id> --nome "Nome" [--repos a,b] [--sem-codigo]
+
+Cada `projetos/<id>/` tem contexto, regras, fluxos (`fluxos/`), skills (`.claude/skills/`) e, sem código, a pasta `trabalho/`. Os repositórios continuam em `repos/`. O isolamento é de organização, não de segurança: a memória do Claude e o registro de decisões são da instância inteira.
+
 ## Evoluindo o núcleo
 
 O próprio núcleo segue SDD: `specs/_nucleo/spec.md` traz requisitos e critérios de aceite, e `tarefas.md` mostra o que foi feito e o que falta.

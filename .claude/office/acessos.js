@@ -71,11 +71,10 @@ async function ler({ forcar = false } = {}) {
 }
 
 function passoDoFluxo(fluxoId, passoId) {
-  const dir = path.join(RAIZ, 'time', 'fluxos');
-  const ids = fluxoId ? [fluxoId] : fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5));
+  const fluxos = require('./estado.js').carregarFluxos(RAIZ); // time/ e projetos/
+  if (fluxoId && !fluxos[fluxoId]) throw new Error(`fluxo "${fluxoId}" não existe`);
   const achados = [];
-  for (const id of ids) {
-    const f = JSON.parse(fs.readFileSync(path.join(dir, `${id}.json`), 'utf8'));
+  for (const f of fluxoId ? [fluxos[fluxoId]] : Object.values(fluxos)) {
     const p = (f.passos || []).find((x) => x.id === passoId);
     if (p) achados.push(p);
   }

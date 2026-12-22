@@ -8,8 +8,9 @@ description: Conduz o ciclo SDD completo de um repositório num fluxo do time (s
 Siga o `nucleo.md`. Este é o roteiro.
 
 ## 0. Preparar
-1. Leia `time/fluxos/<fluxo>.json`. Se o fluxo não existir, liste os que existem e pare.
-2. Confira se `repos/<repo>` existe. Se não existir, pergunte ao usuário de onde clonar (nunca invente URL) e pare.
+0. **Projeto** (se existir `projetos/`): a missão é do projeto dono do fluxo (`projetos/<id>/fluxos/`) ou do alvo (`repos` no `projeto.json`; projeto `semCodigo` é o próprio alvo). Leia `contexto.md` e `regras.md` dele, e só dele, e repita essa instrução no prompt de cada `skill-worker` e do `verificador`. Sem código: não há `repos/<alvo>`; o trabalho fica em `projetos/<id>/trabalho/`.
+1. Leia `time/fluxos/<fluxo>.json` (ou `projetos/<id>/fluxos/<fluxo>.json`). Se o fluxo não existir, liste os que existem e pare.
+2. Confira se `repos/<repo>` existe (projeto sem código ou alvo livre, isto é, pasta ou texto informado na missão: pule e não pergunte de onde clonar). Se não existir, pergunte ao usuário de onde clonar (nunca invente URL) e pare.
 3. **Contexto:**
    - se o prompt trouxe `[orq] contexto=<id>`, use esse id;
    - senão (terminal), rode `node .claude/office/estado.js contexto criar --repo <repo> --fluxo <fluxo>` e guarde o id;

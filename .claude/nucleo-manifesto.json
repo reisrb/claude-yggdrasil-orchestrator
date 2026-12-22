@@ -1,5 +1,5 @@
 {
-  "_comentario": "Arquivos do núcleo: pertencem ao Yggdrasil e são substituídos por inteiro em atualizar-nucleo.js. Entradas terminadas em / são pastas (recursivas). time/, specs/<repo>, aprendizado/ e repos/ nunca são tocados.",
+  "_comentario": "Arquivos do núcleo: pertencem ao Yggdrasil e são substituídos por inteiro em atualizar-nucleo.js. Entradas terminadas em / são pastas (recursivas). time/, projetos/, specs/<repo>, aprendizado/ e repos/ nunca são tocados.",
   "nucleo": [
     ".claude/nucleo.md",
     ".claude/nucleo-manifesto.json",
@@ -17,6 +17,7 @@
     ".claude/office/markdown.js",
     ".claude/office/imagens.js",
     ".claude/office/favicon.svg",
+    ".claude/office/favicon-olho.svg",
     ".claude/office/chats.js",
     ".claude/office/aprendizado.js",
     ".claude/office/biblioteca.js",
@@ -46,6 +47,11 @@
     ".claude/office/vm.js",
     ".claude/office/vmtela.js",
     ".claude/office/lancar.js",
+    ".claude/office/projetos.js",
+    ".claude/office/alvo-livre.js",
+    ".claude/skills/tarefa-livre/",
+    ".claude/skills/novo-projeto/",
+    "scripts/projeto.js",
     "scripts/vm.sh",
     "scripts/vm-conexao.sh",
     "scripts/vm-fachada/",

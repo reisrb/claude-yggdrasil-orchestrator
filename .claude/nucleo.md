@@ -18,6 +18,10 @@
 - Em toda chamada do `estado.js`, passe `--contexto <id>` (ou `--repo <repo>`).
 - Só existe um contexto ativo por repo e no máximo `maxContextos` (de `orquestrador.json`) ao mesmo tempo.
 
+## Projetos acoplados (`projetos/<id>/`)
+- Cada projeto traz `projeto.json`, `contexto.md`, `regras.md`, fluxos e skills próprios (`/novo-projeto`). `time/` vale para todos.
+- Numa missão de projeto, leia o contexto e as regras **só dele**; não leve informação de um projeto para outro (nem em spec, aprendizado ou mensagem).
+
 ## Ciclo SDD (detalhes na skill `/iniciar-fluxo`)
 1. **Spec** (`specs/<repo>/<AAAA-MM-DD>-<fluxo>/spec.md`): estado atual com evidência (`arquivo:linha`), objetivo, fora de escopo e critérios `CA1..n`.
 2. **Plano e tarefas** (`plano.md`, `tarefas.md`): uma tarefa por passo do fluxo, com `Passo:`, `Atende:` e `### Como verificar`. Depois rode `node .claude/office/prontidao.js <pasta-do-ciclo>`. Com BLOCKED, nada executa.

@@ -77,3 +77,35 @@ O hook `guarda.js` nega, com `permissionDecision: deny`:
 - **CA7.1** `instanciar.js` gera uma instância com o núcleo completo, `time/` preenchido e sem a skill `novo-orquestrador`.
 - **CA7.2** `atualizar-nucleo.js` substitui só os arquivos do núcleo listados em `.claude/nucleo-manifesto.json`, e `--dry-run` não grava nada.
 - **CA7.3** O núcleo não contém termos de negócio de nenhum time.
+
+### RF8 — Projetos acopláveis (v0.6.0)
+Uma instância atende vários projetos independentes (com ou sem código). Cada um é uma pasta `projetos/<id>/`, e acoplar é criar a pasta:
+
+```
+projetos/<id>/
+  projeto.json         # nome, repos (nomes em repos/), semCodigo
+  contexto.md          # o que é o projeto
+  regras.md            # só acrescentam ao nucleo.md e a time/regras.md
+  fluxos/*.json        # fluxos só deste projeto
+  skills-origem.json   # skills de terceiros: não se editam
+  .claude/skills/      # skills só deste projeto
+  trabalho/            # arquivos de projeto sem código
+```
+
+`time/` continua valendo para todos (a camada pessoal). Instância sem `projetos/` funciona como hoje.
+
+- **CA8.1** `projeto.js novo <id>` cria o esqueleto, recusa id inválido ou repetido e não sobrescreve nada.
+- **CA8.2** Fluxo de um projeto só roda nos repos dele (ou no próprio projeto, se `semCodigo`). Os de `time/fluxos/` rodam em qualquer alvo. Id de fluxo repetido é erro visível, nunca sobrescrita silenciosa.
+- **CA8.3** Um repo pertence a no máximo um projeto.
+- **CA8.4** A missão de um projeto recebe o contexto e as regras dele e de mais nenhum, e só ela carrega as skills dele (`--add-dir projetos/<id>`).
+- **CA8.5** Projeto sem código roda o ciclo completo: o alvo é o id do projeto, os arquivos ficam em `trabalho/` e há um contexto ativo por projeto.
+- **CA8.6** O `guarda.js` barra a edição das skills listadas em `projetos/<id>/skills-origem.json`.
+- **CA8.7** O Office mostra o projeto de cada missão e, em "+ Nova missão", filtra alvos e fluxos por projeto.
+- **CA8.8** `atualizar-nucleo.js` nunca toca em `projetos/`.
+
+**Limites conhecidos:** o isolamento é de organização, não de segurança (uma sessão ainda consegue ler a pasta de outro projeto); a memória do Claude e o registro de decisões são da instância inteira; no terminal, as skills do projeto exigem `/add-dir projetos/<id>`.
+
+### RF9 — Missão com alvo livre (v0.6.0)
+- **CA9.1** "+ Nova missão" e `lancar.js --livre` aceitam o caminho de uma pasta ou um texto, sem repo em `repos/` nem card.
+- **CA9.2** Pasta inexistente, a raiz e a pasta pessoal inteira são recusadas; a sessão recebe a pasta por `--add-dir`.
+- **CA9.3** O fluxo `livre` (um passo, skill `tarefa-livre`) acompanha toda instância nova.

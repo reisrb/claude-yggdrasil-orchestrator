@@ -182,6 +182,7 @@ ${c.observacoes ? `\n## Observações\n${c.observacoes}\n` : ''}`);
   escrever(destino, 'time/skills-origem.json', JSON.stringify({ _comentario: 'Skills do time. Cópia em .claude/skills/ (liste o nome) ou instalada fora: plugin do Claude Code ou workspace repos/ (informe nome, pasta, invocar e origem; <versão> e ~ são resolvidos). O guarda.js barra edição nas listadas e nas pastas em protegidas, menos os arquivos em liberados.', protegidas: [], liberados: ['APRENDIZADO.md'], skills: [] }, null, 2) + '\n');
   fs.mkdirSync(path.join(destino, 'time', 'fluxos'), { recursive: true });
   fs.copyFileSync(path.join(MOLDE, 'time', 'fluxos', 'demo.json'), path.join(destino, 'time', 'fluxos', 'demo.json'));
+  fs.copyFileSync(path.join(MOLDE, 'time', 'fluxos', 'livre.json'), path.join(destino, 'time', 'fluxos', 'livre.json'));
   for (const d of ['repos', 'aprendizado/repos', 'aprendizado/skills', 'specs']) {
     fs.mkdirSync(path.join(destino, d), { recursive: true });
     if (d !== 'specs') fs.writeFileSync(path.join(destino, d, '.gitkeep'), '');
