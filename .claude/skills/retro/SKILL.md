@@ -19,6 +19,7 @@ description: Consolida o aprendizado de um ciclo — lê o diário do repo e os 
    - <onde a skill do time é ambígua ou está incompleta>, com sugestão de texto
    ```
    - Junte as lições repetidas e aumente o contador.
+   - Bloqueantes apontados pelo tech lead (`revisao.md` do ciclo) vão para `aprendizado/skills/revisar-codigo.md`; o que já foi visto 2 vezes ou mais leva **COBRAR** na frente.
    - Remova as que não se aplicam mais.
    - Mantenha no máximo cerca de 12 lições: o worker lê o arquivo inteiro a cada passo.
    - Só entram lições que generalizam, nada específico de um repo só.

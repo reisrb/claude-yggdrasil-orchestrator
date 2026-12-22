@@ -879,6 +879,10 @@ Uma instância pode atender vários projetos, com ou sem código: `/novo-projeto
 
 Cada `projetos/<id>/` tem contexto, regras, fluxos (`fluxos/`), skills (`.claude/skills/`) e, sem código, a pasta `trabalho/`. Os repositórios continuam em `repos/`. O isolamento é de organização, não de segurança: a memória do Claude e o registro de decisões são da instância inteira.
 
+## Tarefa em equipe
+
+O fluxo `livre` (**Realizar tarefa**) recebe texto corrido, com uma pasta ou um endereço git na primeira linha se houver, e passa sempre por **arquiteto → dev → tech lead → QA**. Se há deploy, segue para **validação em homologação** (logs vigiados), **Aguardando GMUD** e **monitoramento**. Ele para na conversa de abertura, na aprovação do plano e no que depende de você (homologação e GMUD). Instâncias novas já vêm com ele; numa antiga, rode `atualizar-nucleo.js` e copie `time/fluxos/livre.json`.
+
 ## Evoluindo o núcleo
 
 O próprio núcleo segue SDD: `specs/_nucleo/spec.md` traz requisitos e critérios de aceite, e `tarefas.md` mostra o que foi feito e o que falta.

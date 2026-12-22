@@ -1,10 +1,71 @@
 {
   "id": "livre",
   "alvo": "livre",
+  "equipe": true,
   "nome": "Realizar tarefa",
   "missao": "Realizar tarefa",
-  "descricao": "Escreva em texto corrido o que é para fazer. Um passo, com spec, plano e verificação.",
+  "descricao": "Escreva em texto corrido. Arquiteto, dev, tech lead, QA, homologação, GMUD e monitoramento.",
   "passos": [
-    { "id": "fazer", "nome": "Fazer", "skill": "tarefa-livre", "papel": "Artesão", "depende": [] }
+    {
+      "id": "arquitetura",
+      "nome": "Arquitetura",
+      "skill": "arquiteto",
+      "papel": "Arquiteto",
+      "depende": []
+    },
+    {
+      "id": "dev",
+      "nome": "Desenvolvimento",
+      "skill": "tarefa-livre",
+      "papel": "Dev",
+      "depende": [
+        "arquitetura"
+      ]
+    },
+    {
+      "id": "revisao",
+      "nome": "Revisão",
+      "skill": "techlead",
+      "papel": "Tech lead",
+      "depende": [
+        "dev"
+      ]
+    },
+    {
+      "id": "qa",
+      "nome": "QA",
+      "skill": "verificador",
+      "papel": "QA",
+      "depende": [
+        "revisao"
+      ]
+    },
+    {
+      "id": "homolog",
+      "nome": "Validação em homolog",
+      "skill": "validar-homolog",
+      "papel": "Validador",
+      "depende": [
+        "qa"
+      ]
+    },
+    {
+      "id": "gmud",
+      "nome": "Aguardando GMUD",
+      "executor": "eng",
+      "papel": "Você abre e executa a GMUD",
+      "depende": [
+        "homolog"
+      ]
+    },
+    {
+      "id": "monitoramento",
+      "nome": "Monitoramento pós-GMUD",
+      "skill": "monitorar-producao",
+      "papel": "Vigia",
+      "depende": [
+        "gmud"
+      ]
+    }
   ]
 }

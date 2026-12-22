@@ -15,6 +15,12 @@ const slug = (s) => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,
 function resolver(entrada, nomes = []) {
   const t = String(entrada || '').trim().replace(/^"(.*)"$/, '$1');
   if (!t) throw erro('escreva o caminho de uma pasta ou o que é para fazer');
+  const git = t.split('\n')[0].trim();
+  if (/^(git@[\w.-]+:|ssh:\/\/|https?:\/\/)\S+$/.test(git) && /(\.git$|^git@|^ssh:|github\.com|gitlab)/.test(git)) {
+    if (/^https?:\/\/[^/]*@/.test(git)) throw erro('tire o usuário e a senha do endereço do repo');
+    const repo = slug(git.replace(/\/+$/, '').replace(/\.git$/, '').split(/[/:]/).pop());
+    return { repo, titulo: repo, url: git, texto: t.split('\n').slice(1).join('\n').trim() || undefined };
+  }
   const [primeira, ...resto] = t.split('\n'); // caminho na 1ª linha; o pedido pode vir embaixo
   const caminho = primeira.trim().replace(/^"(.*)"$/, '$1');
   const ehCaminho = /^([A-Za-z]:[\\/]|\/|~\/)/.test(caminho);
@@ -39,8 +45,9 @@ const de = (raiz, id) => ler(raiz)[id] || null;
 /** Instrução que abre a sessão de uma missão de alvo livre. */
 function bloco(alvo, repo) {
   return [
-    alvo.caminho && alvo.texto ? `Pedido do usuário:\n<<<PEDIDO\n${alvo.texto}\nPEDIDO>>>` : '',
-    alvo.caminho
+    alvo.url ? `Alvo desta missão: o repo ${alvo.url}, em repos/${repo} (clone se a pasta não existir).` : '',
+    (alvo.caminho || alvo.url) && alvo.texto ? `Pedido do usuário:\n<<<PEDIDO\n${alvo.texto}\nPEDIDO>>>` : '',
+    alvo.url ? '' : alvo.caminho
       ? `Alvo desta missão: a pasta ${alvo.caminho} (não há repos/${repo}). Leia e trabalhe nela, com as mesmas regras de repos/: nada muda sem spec, plano e tarefas aprovados.`
       : `Alvo desta missão: pedido em texto livre, sem repositório nem card (não há repos/${repo}):\n<<<PEDIDO\n${alvo.texto}\nPEDIDO>>>`,
     `O ciclo fica em specs/${repo}/.`,

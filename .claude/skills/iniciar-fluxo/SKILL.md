@@ -18,6 +18,19 @@ Siga o `nucleo.md`. Este é o roteiro.
 4. **Ciclo:** crie `specs/<repo>/<AAAA-MM-DD>-<fluxo>/` copiando os três arquivos de `specs/_template/`.
 5. **Checkpoints:** leia `checkpoints` e `overrides` em `orquestrador.json`.
 
+## Fluxo em equipe (`"equipe": true` no fluxo)
+Substitui as seções 1 a 4; o preparo (0) e o fechamento (5) valem. Todos os papéis sempre participam: não pergunte quais usar, e ignore os `checkpoints` de `orquestrador.json`.
+1. **Abertura:** diga em poucas linhas o que entendeu do pedido e o que falta saber, e pergunte (`--tipo duvida`, sem `--chave`, opções `Seguir assim (recomendado)`). A resposta completa o pedido; grave-a em `specs/<alvo>/<ciclo>/pedido.md`.
+2. **Reconhecimento** (só em repo sem entrada em `aprendizado/repos/<alvo>.md`): se a missão trouxe um endereço git, clone em `repos/<alvo>`; depois rode a skill `inventario-repo` por um `skill-worker`. Sem código, pule.
+3. **Arquitetura:** delegue ao agente `arquiteto` (passo `arquitetura`). Depois faça a única parada fixa: pergunte com `--chave plano` mostrando critérios, tarefas e riscos. Com ajuste, devolva ao `arquiteto`.
+4. **Desenvolvimento:** uma tarefa por vez com o `skill-worker` (passo `dev`).
+5. **Revisão:** delegue ao agente `techlead` (passo `revisao`) e acrescente o veredito em `revisao.md` do ciclo. REPROVADO: volte o passo `dev` para ACTIVE com `--resumo "retrabalho 1 de 2"`, mande os bloqueantes ao `skill-worker` e revise de novo. Reprovado após 2 voltas: pergunte ao usuário como seguir.
+6. **QA:** agente `verificador` (passo `qa`), relatório em `verificacao.md`. REPROVADO conta como volta de retrabalho.
+7. **Homologação** (passo `homolog`): se a entrega não vai para um ambiente (estudo, documento, script local), marque `homolog`, `gmud` e `monitoramento` como BLOCKED com o resumo "sem deploy" e feche. Senão, pergunte (`--tipo duvida`) se já está em homologação e onde olhar os logs: push, MR e deploy são do usuário. Com a resposta, um `skill-worker` roda `validar-homolog`; mostre a evidência e pergunte se ele dá como validado, pedindo os dados da GMUD (número, janela, o que mais quiser). Problema achado volta ao `dev`.
+8. **GMUD** (passo `gmud`, do usuário): grave o que ele passou em `gmud.md`, marque ACTIVE e bloqueie com `estado.js bloquear --motivo area --texto "Aguardando GMUD <número, janela>" --destrava "GMUD executada"`. Encerre o turno.
+9. **Monitoramento** (quando ele disser que a GMUD foi executada): `gmud` DONE e um `skill-worker` roda `monitorar-producao`. Publique o veredito e só então vá ao fechamento.
+Cada delegação começa com a linha `[orq]`, e cada passo é marcado ACTIVE e DONE.
+
 ## 1. Spec
 1. Faça um levantamento leve, só de leitura: README, arquivos de build, CI e deploy. Para inventário completo, existe o passo do fluxo.
 2. Escreva `spec.md`:

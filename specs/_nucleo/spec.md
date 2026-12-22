@@ -109,3 +109,18 @@ projetos/<id>/
 - **CA9.1** "+ Nova missão" e `lancar.js --livre` aceitam o caminho de uma pasta ou um texto, sem repo em `repos/` nem card.
 - **CA9.2** Pasta inexistente, a raiz e a pasta pessoal inteira são recusadas; a sessão recebe a pasta por `--add-dir`.
 - **CA9.3** O fluxo `livre` (um passo, skill `tarefa-livre`) acompanha toda instância nova.
+
+### RF10 — Tarefa em equipe (v0.7.0)
+O fluxo `livre` ("Realizar tarefa") passa sempre por arquiteto, dev, tech lead e QA; o usuário não escolhe papéis.
+- **CA10.1** Antes da spec, a líder diz o que entendeu e espera o usuário completar ou mandar seguir.
+- **CA10.2** Alvo que é endereço git é clonado em `repos/`; repo sem histórico no diário passa por reconhecimento. Endereço com senha é recusado.
+- **CA10.3** O `arquiteto` escreve spec, plano e tarefas; a única parada fixa é a aprovação deles.
+- **CA10.4** O `techlead` (só leitura) dá veredito APROVADO ou REPROVADO; reprovado volta ao dev. Depois de 2 voltas, pergunta ao usuário.
+- **CA10.5** O `verificador` confere os critérios depois da aprovação do tech lead.
+- **CA10.6** O `/retro` marca com COBRAR o erro visto 2 vezes, e o tech lead cobra.
+
+### RF11 — Depois do QA (v0.8.0)
+- **CA11.1** Com deploy, a tarefa passa por homologação (logs vigiados, só leitura) e o usuário a dá como validada.
+- **CA11.2** Validada, fica bloqueada como "Aguardando GMUD", com os dados que o usuário passou.
+- **CA11.3** Executada a GMUD, há monitoramento em produção, só leitura, com veredito.
+- **CA11.4** Sem deploy, as três etapas são puladas com o motivo.

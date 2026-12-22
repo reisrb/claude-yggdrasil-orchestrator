@@ -18,6 +18,9 @@
 - Em toda chamada do `estado.js`, passe `--contexto <id>` (ou `--repo <repo>`).
 - Só existe um contexto ativo por repo e no máximo `maxContextos` (de `orquestrador.json`) ao mesmo tempo.
 
+## Tarefa em equipe
+Fluxo com `"equipe": true` passa sempre por arquiteto, dev, tech lead e QA e, se houver deploy, homologação, GMUD e monitoramento (`/iniciar-fluxo`, "Fluxo em equipe").
+
 ## Projetos acoplados (`projetos/<id>/`)
 - Cada projeto traz `projeto.json`, `contexto.md`, `regras.md`, fluxos e skills próprios (`/novo-projeto`). `time/` vale para todos.
 - Numa missão de projeto, leia o contexto e as regras **só dele**; não leve informação de um projeto para outro (nem em spec, aprendizado ou mensagem).

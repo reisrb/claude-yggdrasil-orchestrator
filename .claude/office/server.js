@@ -1892,7 +1892,7 @@ const acoes = {
     const id = E.criarContexto(loja, { repo, fluxoId, origem: SIMULAR ? 'simulacao' : 'office', sessionId, fluxos: fluxos(), config: cfg });
     if (nota) loja.anotarConversa(id, { quem: 'voce', texto: nota });
     if (livre) {
-      L.guardar(RAIZ, id, { caminho: livre.caminho, texto: livre.texto });
+      L.guardar(RAIZ, id, { caminho: livre.caminho, url: livre.url, texto: livre.texto });
       loja.registrar({ tipo: 'contexto.renomear', contexto: id, titulo: livre.titulo });
     }
     const c = contexto(id);

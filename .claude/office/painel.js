@@ -1199,7 +1199,7 @@ function abrirMissoes(fluxoPre) {
     <div class="campo" id="m-campo-card" hidden><label for="m-card">Chave do ticket, caminho de uma pasta ou texto livre</label>
       <input id="m-card" type="text" placeholder="ex.: PROJ-123, C:\\projetos\\site ou o que é para fazer" autocomplete="off" style="background:#0e1019;border:1px solid var(--borda);border-radius:8px;padding:8px 10px"></div>
     <div class="campo" id="m-campo-livre" hidden><label for="m-livre">O que é para fazer</label>
-      <textarea id="m-livre" rows="4" maxlength="2000" placeholder="Escreva o que é para fazer. Se for numa pasta, ponha o caminho dela na primeira linha."></textarea></div>
+      <textarea id="m-livre" rows="4" maxlength="2000" placeholder="Escreva o que é para fazer. Se for numa pasta ou num repo novo, ponha o caminho ou o endereço git na primeira linha."></textarea></div>
     <div class="campo" id="m-campo-nota"><label for="m-nota">Nota para o agente (opcional)</label><textarea id="m-nota" rows="3" maxlength="2000" placeholder="Contexto extra, cuidado especial, ticket…"></textarea></div>
     <div class="linha-acoes"><button type="button" class="btn" id="m-cancelar">Cancelar</button><button type="button" class="btn primario" id="m-convocar"${lotado ? ' disabled' : ''}>Convocar</button></div>`);
   const soTexto = () => { const s = corpo.querySelector('.fluxo.sel'); return Boolean(s && (catalogo.fluxos.find((x) => x.id === s.dataset.fluxo) || {}).alvo === 'livre'); };
