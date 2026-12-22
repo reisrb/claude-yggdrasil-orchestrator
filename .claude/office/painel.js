@@ -688,7 +688,8 @@ function desenharFoco(comFoco = !$('#paralelo').hidden) {
     $(`#${id}`).setAttribute('aria-pressed', String(comFoco && foco === id));
   }
   $('#enviar').title = comFoco ? f.enviar : 'Envia a mensagem';
-  $('#composer-dica').textContent = !comFoco ? 'Ctrl+Enter envia' : foco === 'lider' ? 'Ctrl+Enter envia · Alt+Enter 💬' : 'Ctrl+Enter envia · Esc volta à líder';
+  $('#composer-dica').textContent = !comFoco ? 'Enter envia · Shift+Enter quebra linha'
+    : foco === 'lider' ? 'Enter envia · Ctrl+Enter ✋ corrige · Alt+Enter 💬' : 'Enter envia · Ctrl+Enter ✋ corrige · Esc volta à líder';
   const chave = comFoco ? foco : '';
   const box = $('#foco');
   box.hidden = !comFoco;
@@ -731,12 +732,13 @@ async function conversarParalelo() {
   } catch (e) { $('#resposta').value = msg; toast(e.message, true); } finally { enviando = false; assinaturaConversa = ''; atualizarJa(); }
 }
 
-/** Corrigir: interrompe o turno que está rodando e manda o texto como correção (sem texto, só interrompe). */
-async function corrigir() {
+/** Corrigir: interrompe o turno que está rodando e manda o texto como correção (sem texto, só interrompe).
+ *  Pelo botão pede confirmação; pelo atalho Ctrl+Enter (direto = true) interrompe sem popup, como nos Chats. */
+async function corrigir(direto = false) {
   const c = contextoSel();
   if (!c || enviando) return;
   const msg = $('#resposta').value.trim();
-  if (!(await confirmar({
+  if (!direto && !(await confirmar({
     titulo: `Interromper ${rotuloContexto(c)} para corrigir?`,
     texto: `${msg ? 'O turno para agora e o agente recebe o seu texto como correção.' : 'O turno para agora; depois, escreva a correção e envie.'} O que ele estava fazendo pode ficar pela metade: antes de seguir, ele confere o que já foi feito e pergunta antes de desfazer algo.`,
     ok: 'Interromper', perigo: true,
@@ -802,7 +804,12 @@ ligarImagens($('#resposta'), { api, toast, botao: $('#imagem') });
 $('#resposta').addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && foco !== 'lider' && !$('#paralelo').hidden) { e.preventDefault(); definirFoco('lider'); return; }
   if (e.key === 'Enter' && e.altKey && !$('#paralelo').hidden) { e.preventDefault(); conversarParalelo(); return; }
-  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); enviar($('#resposta').value); }
+  // Enter envia · Shift+Enter quebra a linha · Ctrl+Enter manda como ✋ Corrigir (prioridade: interrompe a líder);
+  // sem turno rodando, Ctrl+Enter só envia. Durante a composição de acento (IME), o Enter fica com o teclado.
+  if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.isComposing || e.keyCode === 229) return;
+  e.preventDefault();
+  if ((e.ctrlKey || e.metaKey) && !$('#corrigir').hidden) return corrigir(true);
+  enviar($('#resposta').value);
 });
 $('#p-opcoes').addEventListener('click', (e) => {
   const b = e.target.closest('[data-opcao]');

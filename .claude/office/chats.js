@@ -33,11 +33,11 @@ export function criarChats(raiz, { api, toast, esc, hora, ha, guardado, refresca
         <form class="ch-composer">
           <div class="caixa-texto"><div class="foco" hidden aria-live="polite"></div>
             <textarea rows="3" maxlength="8000" placeholder="Escreva…"></textarea></div>
-          <div class="ch-pe"><span class="sel-modelo" data-modelo-box hidden title="Modelo e esforço deste chat: num chat novo, valem desde a primeira mensagem; num em andamento, a partir da próxima resposta"><select data-modelo-sel aria-label="Modelo deste chat"></select><select data-esforco-sel aria-label="Esforço deste chat"></select></span><small class="ch-dica">Ctrl+Enter envia</small>
+          <div class="ch-pe"><span class="sel-modelo" data-modelo-box hidden title="Modelo e esforço deste chat: num chat novo, valem desde a primeira mensagem; num em andamento, a partir da próxima resposta"><select data-modelo-sel aria-label="Modelo deste chat"></select><select data-esforco-sel aria-label="Esforço deste chat"></select></span><small class="ch-dica">Enter envia · Shift+Enter quebra linha</small>
             <span class="composer-botoes">
               <button class="btn" type="button" data-imagem title="Anexar imagem (ou cole com Ctrl+V, ou arraste para a caixa de texto)">🖼</button>
               <button class="btn" type="button" data-registrar hidden title="Registra o que foi feito nesta conversa desde o último registro (no destino do time)">📝 Registrar</button>
-              <button class="btn" type="button" data-corrigir hidden aria-pressed="false" title="Marca o foco em Corrigir: o próximo Enviar interrompe a resposta atual e manda o seu texto no lugar (sem texto, só interrompe). Clique de novo, ou Esc, para voltar.">✋ Corrigir</button>
+              <button class="btn" type="button" data-corrigir hidden aria-pressed="false" title="Marca o foco em Corrigir: o próximo Enviar interrompe a resposta atual e manda o seu texto no lugar (sem texto, só interrompe). Clique de novo, ou Esc, para voltar. Atalho: Ctrl+Enter manda direto como correção.">✋ Corrigir</button>
               <button class="btn" type="button" data-paralelo hidden aria-pressed="false" title="Marca o foco numa cópia: o que você enviar vai para ela, que responde agora sem interromper a resposta em andamento. As decisões ela encaminha. Clique de novo, ou Esc, para voltar.">💬 Paralelo</button>
               <button class="btn primario" type="submit">Enviar</button>
             </span></div>
@@ -253,8 +253,8 @@ export function criarChats(raiz, { api, toast, esc, hora, ha, guardado, refresca
           : c.status === 'TRABALHANDO' ? `${nomeOrq()} está respondendo… a mensagem chega no próximo passo, sem parar`
             : c.status === 'PARADO' ? 'Chat salvo: escrever aqui reabre a conversa'
               : `Escreva para ${nomeOrq()}…`;
-    raiz.querySelector('.ch-dica').textContent = !com ? `Ctrl+Enter envia · ${nomeOrq()} responde aqui, com as skills e as regras do projeto`
-      : foco === 'lider' ? 'Ctrl+Enter envia · Alt+Enter 💬 em paralelo, sem interromper' : 'Ctrl+Enter envia · Esc volta';
+    raiz.querySelector('.ch-dica').textContent = !com ? `Enter envia · Shift+Enter quebra linha · ${nomeOrq()} responde aqui, com as skills e as regras do projeto`
+      : foco === 'lider' ? 'Enter envia · Ctrl+Enter ✋ corrige · Alt+Enter 💬 em paralelo' : 'Enter envia · Ctrl+Enter ✋ corrige · Esc volta';
     const chave = com ? `${foco}|${nomeOrq()}` : '';
     focoBox.hidden = !com;
     if (focoBox.dataset.chave === chave) return;
@@ -485,7 +485,12 @@ export function criarChats(raiz, { api, toast, esc, hora, ha, guardado, refresca
   area.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && foco !== 'lider' && !paraleloBt.hidden) { e.preventDefault(); definirFoco('lider'); return; }
     if (e.key === 'Enter' && e.altKey && !paraleloBt.hidden) { e.preventDefault(); conversarParalelo(); return; }
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); enviar(); }
+    // Enter envia · Shift+Enter quebra a linha · Ctrl+Enter manda como ✋ Corrigir (prioridade: interrompe a resposta);
+    // sem resposta em andamento, Ctrl+Enter só envia. Durante a composição de acento (IME), o Enter fica com o teclado.
+    if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.isComposing || e.keyCode === 229) return;
+    e.preventDefault();
+    if ((e.ctrlKey || e.metaKey) && !corrigirBt.hidden) return corrigir();
+    enviar();
   });
 
   abas.addEventListener('click', (e) => {
