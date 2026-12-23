@@ -430,7 +430,10 @@ function projetar(eventos, { fluxos = {}, config = {} } = {}) {
         if (c) c.modelo = ev.model || ev.effort ? { model: ev.model ? String(ev.model) : null, effort: ev.effort ? String(ev.effort) : null } : null;
         break;
       case 'contexto.renomear':
-        if (c) c.titulo = cortar(String(ev.titulo || '').trim(), 60) || null;
+        if (c && (ev.porUsuario || !c.renomeado)) { // automático não troca o nome que o usuário deu
+          c.titulo = cortar(String(ev.titulo || '').trim(), 60) || null;
+          if (ev.porUsuario) c.renomeado = !!c.titulo; // nome escolhido pelo usuário vai na frente da chave
+        }
         break;
       case 'registro.feito': // fim de um registro (botão Registrar): o próximo pega só o que veio depois
         if (c) c.ultimoRegistro = { ts: ev.ts, seq: ev.seq, resumo: cortar(String(ev.resumo || ''), 200) };

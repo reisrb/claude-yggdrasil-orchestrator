@@ -25,7 +25,13 @@ function resolver(entrada, nomes = []) {
   const caminho = primeira.trim().replace(/^"(.*)"$/, '$1');
   const ehCaminho = /^([A-Za-z]:[\\/]|\/|~\/)/.test(caminho);
   const livre = (nome) => (nomes.includes(nome) ? `${nome}-livre` : nome); // não se confunde com um repo de repos/
-  if (!ehCaminho) return { repo: livre(slug(t)), titulo: t.split('\n')[0].slice(0, 60), texto: t };
+  if (!ehCaminho) {
+    // texto livre: card citado + projeto citado dão o nome; sem nenhum dos dois, o título sai da frase
+    const card = (t.match(/\b[A-Z][A-Z0-9]{1,9}-\d+\b/) || [])[0];
+    const proj = [...nomes].sort((a, b) => b.length - a.length).find((n) => n && new RegExp(`(^|[^\\w-])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\w-])`, 'i').test(t));
+    if (card || proj) { const nome = [card, proj].filter(Boolean).join(' · '); return { repo: livre(slug(nome.replace(/ · /g, '-'))), titulo: nome, texto: t }; }
+    return { repo: livre(slug(t)), titulo: t.split('\n')[0].slice(0, 60), texto: t };
+  }
   let p = caminho.replace(/^~(?=\/)/, os.homedir());
   if (process.platform !== 'win32') p = p.replace(/^([A-Za-z]):[\\/](.*)$/, (_, d, r) => `/mnt/${d.toLowerCase()}/${r.replace(/\\/g, '/')}`);
   p = path.resolve(p);

@@ -1936,6 +1936,15 @@ const acoes = {
     return { contextoId: id };
   },
 
+  /** Renomeia uma missão: muda só o nome exibido; o id e o repo continuam os mesmos. */
+  async 'missao-renomear'(corpo) {
+    const c = contexto(texto(corpo.contextoId, 'contextoId', 200));
+    if (!c) throw Object.assign(new Error('missão não encontrada'), { codigo: 404 });
+    const titulo = texto(corpo.titulo, 'titulo', 60);
+    loja.registrar({ tipo: 'contexto.renomear', contexto: c.id, titulo, porUsuario: true });
+    return { ok: true };
+  },
+
   /** Renomeia um chat (o título aparece na aba e na lista). */
   async 'chat-renomear'(corpo) {
     const c = chatDe(corpo);

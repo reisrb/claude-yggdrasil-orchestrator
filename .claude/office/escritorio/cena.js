@@ -54,6 +54,7 @@ export function servicoDe(c) {
 }
 /** Rótulo de um contexto em texto: "PROJ-123 · nome-do-servico" ou só o repo. */
 export function rotuloContexto(c) {
+  if (c.renomeado && c.titulo) return `${c.titulo} · ${c.repo}`;
   const s = servicoDe(c);
   return s ? `${c.repo} · ${s}` : c.repo;
 }

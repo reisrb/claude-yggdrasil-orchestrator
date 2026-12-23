@@ -63,7 +63,7 @@ function projetoDaMissao(c) {
   return (cat.projetos || []).find((p) => (doFluxo ? p.id === doFluxo : p.repos.includes(c.repo) || (p.semCodigo && p.id === c.repo))) || null;
 }
 const htmlProjeto = (c) => { const p = projetoDaMissao(c); return p ? ` <span class="ctx-servico">[${esc(p.nome)}]</span>` : ''; };
-const htmlContexto = (c) => `${esc(c.repo)}${servicoDe(c) ? ` <span class="ctx-servico">${esc(servicoDe(c))}</span>` : ''}${htmlProjeto(c)}`;
+const htmlContexto = (c) => c.renomeado && c.titulo ? `${esc(c.titulo)} <span class="ctx-servico">${esc(c.repo)}</span>${htmlProjeto(c)}` : `${esc(c.repo)}${servicoDe(c) ? ` <span class="ctx-servico">${esc(servicoDe(c))}</span>` : ''}${htmlProjeto(c)}`;
 function ha(iso) {
   if (!iso) return '';
   const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
@@ -378,7 +378,8 @@ function renderizarDetalhe(state) {
     encaixarVivo(null);
     return;
   }
-  $('#conv-repo').innerHTML = htmlContexto(c);
+  if (renomeando && renomeando !== c.id) fimRenomear(false);
+  if (!renomeando) $('#conv-repo').innerHTML = htmlContexto(c);
   $('#conv-repo').title = $('#conv-repo').textContent.replace(/\s+/g, ' ').trim();
   $('#conv-status').textContent = c.status === 'BLOQUEADO' ? '⛔ bloqueado' : (ROTULO[c.status] || c.status);
   $('#conv-status').className = `chip st-${c.status}`;
@@ -1044,6 +1045,33 @@ function abrirCard(c) {
   if (location.hash === alvo) meusCards.mostrar(chave); // já está na aba com a folha fechada: o hashchange não dispara
   else location.hash = alvo;
 }
+
+let renomeando = null; // id da missão com o nome em edição (o redesenho não pode apagar o campo)
+let fimRenomear = () => {};
+function renomearMissao() {
+  const c = contextoSel();
+  if (!c || renomeando) return;
+  const atual = c.titulo || c.repo;
+  renomeando = c.id;
+  $('#conv-repo').innerHTML = `<input class="ch-renomear" type="text" maxlength="60" value="${esc(atual)}" aria-label="Novo nome da missão" title="Enter salva · Esc cancela">`;
+  const inp = $('#conv-repo').querySelector('input');
+  inp.focus(); inp.select();
+  fimRenomear = async (salvar) => {
+    if (renomeando !== c.id) return;
+    renomeando = null;
+    const novo = inp.value.trim();
+    $('#conv-repo').innerHTML = htmlContexto(c);
+    if (!salvar || !novo || novo === atual) return;
+    try { await api('/missao-renomear', { contextoId: c.id, titulo: novo }); atualizarJa(); } catch (e) { toast(e.message, true); }
+  };
+  inp.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); fimRenomear(true); }
+    if (e.key === 'Escape') { e.stopPropagation(); fimRenomear(false); }
+  });
+  inp.addEventListener('blur', () => fimRenomear(true));
+}
+$('#conv-renomear').addEventListener('click', renomearMissao);
+$('#conv-repo').addEventListener('dblclick', renomearMissao);
 
 document.querySelector('.conv-acoes').addEventListener('click', async (e) => {
   const b = e.target.closest('[data-acao]');
